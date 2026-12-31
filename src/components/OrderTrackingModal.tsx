@@ -86,19 +86,38 @@ const TIMELINE_STEPS: Array<{ status: OrderStatus; icon: typeof Clock }> = [
 ];
 
 export const OrderTrackingModal: React.FC = () => {
-  const { data, lang, trackingOpen, setTrackingOpen, trackingInitialQuery } = useStore();
+  const { data, lang, trackingOpen, setTrackingOpen, trackingInitialQuery, trackOrderRemote } =
+    useStore();
   const isAr = lang === 'ar';
   const [query, setQuery] = useState(trackingInitialQuery || '');
   const [submittedQuery, setSubmittedQuery] = useState(trackingInitialQuery || '');
+  const [remoteResults, setRemoteResults] = useState<Order[] | null>(null);
+  const [loading, setLoading] = useState(false);
+
+  const runSearch = async (rawQ: string) => {
+    const clean = rawQ.trim();
+    setSubmittedQuery(clean);
+    if (!clean) {
+      setRemoteResults(null);
+      return;
+    }
+    setLoading(true);
+    try {
+      const rows = await trackOrderRemote(clean);
+      setRemoteResults(rows);
+    } finally {
+      setLoading(false);
+    }
+  };
 
   React.useEffect(() => {
     if (trackingOpen && trackingInitialQuery) {
       setQuery(trackingInitialQuery);
-      setSubmittedQuery(trackingInitialQuery);
+      runSearch(trackingInitialQuery);
     }
   }, [trackingOpen, trackingInitialQuery]);
 
-  const matchedOrders = useMemo<Order[]>(() => {
+  const localMatches = useMemo<Order[]>(() => {
     const q = submittedQuery.trim();
     if (!q) return [];
     const upper = q.replace(/^#/, '').toUpperCase();
@@ -110,6 +129,8 @@ export const OrderTrackingModal: React.FC = () => {
       return false;
     });
   }, [submittedQuery, data.orders]);
+
+  const matchedOrders = remoteResults !== null && remoteResults.length > 0 ? remoteResults : localMatches;
 
   if (!trackingOpen) return null;
 
@@ -153,7 +174,7 @@ export const OrderTrackingModal: React.FC = () => {
         <form
           onSubmit={(e) => {
             e.preventDefault();
-            setSubmittedQuery(query);
+            runSearch(query);
           }}
           className="border-b border-white/10 bg-[#101216] p-4 sm:p-5"
         >
@@ -179,7 +200,11 @@ export const OrderTrackingModal: React.FC = () => {
 
         {/* Results */}
         <div className="flex-1 overflow-y-auto p-5 space-y-5">
-          {!submittedQuery.trim() ? (
+          {loading ? (
+            <div className="py-12 text-center text-xs text-[#dce8f7]">
+              {isAr ? 'جاري البحث في قاعدة البيانات...' : 'Searching live orders...'}
+            </div>
+          ) : !submittedQuery.trim() ? (
             <div className="py-10 text-center space-y-3">
               <Truck className="mx-auto h-10 w-10 text-[#b8c8dc]/35" />
               <p className="text-xs sm:text-sm text-[#a8a293]">

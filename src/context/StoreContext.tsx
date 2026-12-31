@@ -1,16 +1,30 @@
-import React, { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { SEED_DATA } from '../data/seed';
+import {
+  mapCategoryFromDb,
+  mapCategoryToDb,
+  mapExchangeFromDb,
+  mapNotificationFromDb,
+  mapOfferFromDb,
+  mapOfferToDb,
+  mapOrderFromDb,
+  mapProductFromDb,
+  mapProductToDb,
+  mapPublicAlertFromDb,
+  mapPublicAlertToDb,
+} from '../lib/dbMappers';
 import {
   loadCart,
   loadLang,
   loadStoreData,
+  normalizePhoneDigits,
   playNotificationChime,
   saveCart,
   saveLang,
   saveStoreData,
-  sha256Hex,
   triggerDesktopNotification,
 } from '../lib/storage';
+import { supabase } from '../lib/supabase';
 import type {
   AdminNotification,
   CartItem,
@@ -35,6 +49,9 @@ interface ToastMessage {
 
 interface StoreContextValue {
   data: StoreData;
+  cloudReady: boolean;
+  adminClaimed: boolean | null;
+  adminEmail: string | null;
   lang: Language;
   setLang: (l: Language) => void;
   toggleLang: () => void;
@@ -66,12 +83,14 @@ interface StoreContextValue {
   adminOpen: boolean;
   setAdminOpen: (v: boolean) => void;
   adminAuthed: boolean;
-  loginAdmin: (password: string) => Promise<boolean>;
-  changeAdminPassword: (currentPw: string, nextPw: string) => Promise<{ ok: boolean; reason?: 'wrong' | 'short' }>;
-  logoutAdmin: () => void;
+  loginAdmin: (email: string, password: string) => Promise<{ ok: boolean; error?: string }>;
+  setupInitialOwner: (email: string, password: string) => Promise<{ ok: boolean; error?: string }>;
+  changeAdminPassword: (nextPw: string) => Promise<{ ok: boolean; error?: string }>;
+  logoutAdmin: () => Promise<void>;
+  trackOrderRemote: (query: string) => Promise<Order[]>;
   unreadNotifications: number;
   publicAlertsCount: number;
-  // Admin mutations
+  // Admin mutations (synced to Supabase!)
   upsertProduct: (product: Product) => void;
   deleteProduct: (id: string) => void;
   duplicateProduct: (id: string) => void;
@@ -101,14 +120,11 @@ interface StoreContextValue {
   addSubscriber: (email: string) => void;
   replaceAllData: (next: StoreData) => void;
   resetDemoData: () => void;
-  // Toasts
   toasts: ToastMessage[];
   notify: (text: string, tone?: ToastMessage['tone']) => void;
 }
 
 const StoreContext = createContext<StoreContextValue | null>(null);
-const CHANNEL_NAME = 'de3bs_live_sync_v2';
-const INITIAL_FALLBACK_PW = 'de3bs2026';
 
 function isAdminRoute(): boolean {
   if (typeof window === 'undefined') return false;
@@ -123,15 +139,15 @@ function isAdminRoute(): boolean {
   );
 }
 
-function hydrateStore(): StoreData {
+function hydrateLocalFallback(): StoreData {
   const saved = loadStoreData();
   if (!saved) return SEED_DATA;
   return {
     products: Array.isArray(saved.products) ? saved.products : SEED_DATA.products,
     categories: Array.isArray(saved.categories) ? saved.categories : SEED_DATA.categories,
-    orders: Array.isArray(saved.orders) ? saved.orders : [],
-    notifications: Array.isArray(saved.notifications) ? saved.notifications : [],
-    exchangeRequests: Array.isArray(saved.exchangeRequests) ? saved.exchangeRequests : [],
+    orders: [],
+    notifications: [],
+    exchangeRequests: [],
     offers: Array.isArray(saved.offers) ? saved.offers : SEED_DATA.offers,
     publicAlerts: Array.isArray(saved.publicAlerts) ? saved.publicAlerts : SEED_DATA.publicAlerts,
     settings: { ...SEED_DATA.settings, ...(saved.settings || {}) },
@@ -150,7 +166,11 @@ function hydrateCart(): CartItem[] {
 }
 
 export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const [data, setData] = useState<StoreData>(hydrateStore);
+  const [data, setData] = useState<StoreData>(hydrateLocalFallback);
+  const [cloudReady, setCloudReady] = useState(false);
+  const [adminClaimed, setAdminClaimed] = useState<boolean | null>(null);
+  const [adminAuthed, setAdminAuthed] = useState(false);
+  const [adminEmail, setAdminEmail] = useState<string | null>(null);
   const [lang, setLangState] = useState<Language>(loadLang);
   const [cart, setCart] = useState<CartItem[]>(hydrateCart);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -163,84 +183,37 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const [selectedCategoryId, setSelectedCategoryId] = useState<string>('all');
   const [activePolicy, setActivePolicy] = useState<PolicyKey>(null);
   const [adminOpen, setAdminOpen] = useState<boolean>(isAdminRoute);
-  const [adminAuthed, setAdminAuthed] = useState<boolean>(() => {
-    try {
-      return sessionStorage.getItem('de3bs_admin_auth') === '1';
-    } catch {
-      return false;
-    }
-  });
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
-  const channelRef = useRef<BroadcastChannel | null>(null);
-  const skipBroadcastRef = useRef(false);
+  const soundRef = useRef(data.settings.soundNotifications);
+  const desktopRef = useRef(data.settings.desktopNotifications);
+  const langRef = useRef(lang);
 
-  const notify = (text: string, tone: ToastMessage['tone'] = 'gold') => {
+  useEffect(() => {
+    soundRef.current = data.settings.soundNotifications;
+    desktopRef.current = data.settings.desktopNotifications;
+  }, [data.settings.soundNotifications, data.settings.desktopNotifications]);
+
+  useEffect(() => {
+    langRef.current = lang;
+  }, [lang]);
+
+  const notify = useCallback((text: string, tone: ToastMessage['tone'] = 'gold') => {
     const id = Date.now() + Math.floor(Math.random() * 1000);
     setToasts((prev) => [...prev.slice(-2), { id, text, tone }]);
     window.setTimeout(() => {
       setToasts((prev) => prev.filter((t) => t.id !== id));
-    }, 3400);
-  };
+    }, 3600);
+  }, []);
 
-  // Persist store + broadcast live sync
+  // Cache public storefront catalog locally for instant first paint
   useEffect(() => {
-    saveStoreData(data);
-    if (skipBroadcastRef.current) {
-      skipBroadcastRef.current = false;
-      return;
-    }
-    try {
-      channelRef.current?.postMessage({ type: 'SYNC_DATA', data });
-    } catch {
-      // ignore
-    }
+    saveStoreData({
+      ...data,
+      orders: [],
+      notifications: [],
+      exchangeRequests: [],
+    });
   }, [data]);
-
-  // Cross-tab real-time listener
-  useEffect(() => {
-    let ch: BroadcastChannel | null = null;
-    try {
-      if (typeof BroadcastChannel !== 'undefined') {
-        ch = new BroadcastChannel(CHANNEL_NAME);
-        channelRef.current = ch;
-        ch.onmessage = (ev) => {
-          if (ev.data?.type === 'SYNC_DATA' && ev.data.data) {
-            skipBroadcastRef.current = true;
-            setData(ev.data.data);
-          } else if (ev.data?.type === 'NEW_ALERT' && ev.data.notification) {
-            const n = ev.data.notification as AdminNotification;
-            if (adminOpen && adminAuthed) {
-              notify(lang === 'ar' ? `🔔 ${n.titleAr}: ${n.bodyAr}` : `🔔 ${n.titleEn}: ${n.bodyEn}`, 'gold');
-              if (data.settings.soundNotifications) playNotificationChime();
-            }
-            if (adminAuthed && data.settings.desktopNotifications) {
-              triggerDesktopNotification(n.titleAr, n.bodyAr);
-            }
-          }
-        };
-      }
-    } catch {
-      // ignore
-    }
-
-    const onStorage = (e: StorageEvent) => {
-      if (e.key === 'de3bs_store_v2' && e.newValue) {
-        try {
-          skipBroadcastRef.current = true;
-          const next = JSON.parse(e.newValue) as StoreData;
-          setData(next);
-        } catch {
-          // ignore
-        }
-      }
-    };
-    window.addEventListener('storage', onStorage);
-
-    return () => {
-      window.removeEventListener('storage', onStorage);
-      ch?.close();
-    };
-  }, [adminOpen, adminAuthed, data.settings.soundNotifications, data.settings.desktopNotifications, lang]);
 
   useEffect(() => {
     saveCart(JSON.stringify(cart));
@@ -256,7 +229,6 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     document.documentElement.setAttribute('data-theme', data.settings.theme || 'obsidian-gold');
   }, [data.settings.theme]);
 
-  // Listen to hash changes for secret #admin route
   useEffect(() => {
     const onHash = () => {
       if (isAdminRoute()) setAdminOpen(true);
@@ -265,19 +237,208 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     return () => window.removeEventListener('hashchange', onHash);
   }, []);
 
-  const broadcastAlert = (notification: AdminNotification) => {
+  // Load public catalog & settings from Supabase
+  const loadPublicCatalog = useCallback(async () => {
     try {
-      channelRef.current?.postMessage({ type: 'NEW_ALERT', notification });
+      const [catRes, prodRes, offRes, alertRes, setRes, claimedRes] = await Promise.all([
+        supabase.from('categories').select('*').order('sort_order', { ascending: true }),
+        supabase.from('products').select('*').order('created_at', { ascending: false }),
+        supabase.from('offers').select('*').order('created_at', { ascending: false }),
+        supabase.from('public_alerts').select('*').order('created_at', { ascending: false }),
+        supabase.from('store_settings').select('data').eq('id', 'main').maybeSingle(),
+        supabase.rpc('is_admin_claimed'),
+      ]);
+
+      if (typeof claimedRes.data === 'boolean') {
+        setAdminClaimed(claimedRes.data);
+      }
+
+      setData((prev) => ({
+        ...prev,
+        categories: catRes.data ? catRes.data.map(mapCategoryFromDb) : prev.categories,
+        products: prodRes.data ? prodRes.data.map(mapProductFromDb) : prev.products,
+        offers: offRes.data ? offRes.data.map(mapOfferFromDb) : prev.offers,
+        publicAlerts: alertRes.data ? alertRes.data.map(mapPublicAlertFromDb) : prev.publicAlerts,
+        settings:
+          setRes.data && setRes.data.data
+            ? { ...SEED_DATA.settings, ...(setRes.data.data as Partial<StoreSettings>) }
+            : prev.settings,
+      }));
+      setCloudReady(true);
+    } catch (err) {
+      console.warn('Supabase public load fallback:', err);
+      setCloudReady(false);
+    }
+  }, []);
+
+  // Load private admin datasets (requires verified Supabase admin session!)
+  const loadAdminData = useCallback(async () => {
+    try {
+      const [ordRes, notifRes, excRes, subRes] = await Promise.all([
+        supabase.from('orders').select('*').order('created_at', { ascending: false }).limit(200),
+        supabase
+          .from('admin_notifications')
+          .select('*')
+          .order('created_at', { ascending: false })
+          .limit(100),
+        supabase
+          .from('exchange_requests')
+          .select('*')
+          .order('created_at', { ascending: false })
+          .limit(100),
+        supabase.from('subscribers').select('email').order('created_at', { ascending: false }),
+      ]);
+
+      setData((prev) => ({
+        ...prev,
+        orders: ordRes.data ? ordRes.data.map(mapOrderFromDb) : prev.orders,
+        notifications: notifRes.data
+          ? notifRes.data.map(mapNotificationFromDb)
+          : prev.notifications,
+        exchangeRequests: excRes.data ? excRes.data.map(mapExchangeFromDb) : prev.exchangeRequests,
+        settings: {
+          ...prev.settings,
+          subscribers: subRes.data ? subRes.data.map((r: any) => r.email) : prev.settings.subscribers,
+        },
+      }));
+    } catch (err) {
+      console.warn('Admin load failed:', err);
+    }
+  }, []);
+
+  // Verify whether current Supabase session belongs to public.admin_users
+  const checkAdminSession = useCallback(async () => {
+    try {
+      const { data: sessionData } = await supabase.auth.getSession();
+      const user = sessionData.session?.user;
+      if (!user) {
+        setAdminAuthed(false);
+        setAdminEmail(null);
+        return;
+      }
+      const { data: row } = await supabase
+        .from('admin_users')
+        .select('user_id, email')
+        .eq('user_id', user.id)
+        .maybeSingle();
+
+      if (row) {
+        setAdminAuthed(true);
+        setAdminEmail(user.email || row.email);
+        setAdminClaimed(true);
+        await loadAdminData();
+      } else {
+        setAdminAuthed(false);
+        setAdminEmail(null);
+      }
     } catch {
-      // ignore
+      setAdminAuthed(false);
     }
-    if (data.settings.soundNotifications && adminAuthed) {
-      playNotificationChime();
-    }
-    if (data.settings.desktopNotifications && adminAuthed) {
-      triggerDesktopNotification(notification.titleAr, notification.bodyAr);
-    }
-  };
+  }, [loadAdminData]);
+
+  // Initial load + auth listener
+  useEffect(() => {
+    loadPublicCatalog();
+    checkAdminSession();
+
+    const { data: listener } = supabase.auth.onAuthStateChange((_event, session) => {
+      if (session?.user) {
+        checkAdminSession();
+      } else {
+        setAdminAuthed(false);
+        setAdminEmail(null);
+      }
+    });
+
+    return () => {
+      listener.subscription.unsubscribe();
+    };
+  }, [loadPublicCatalog, checkAdminSession]);
+
+  // Supabase Realtime — public catalog updates for ALL visitors
+  useEffect(() => {
+    const channel = supabase
+      .channel('de3bs-public-live')
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'products' }, () => {
+        loadPublicCatalog();
+      })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'categories' }, () => {
+        loadPublicCatalog();
+      })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'offers' }, () => {
+        loadPublicCatalog();
+      })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'public_alerts' }, () => {
+        loadPublicCatalog();
+      })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'store_settings' }, () => {
+        loadPublicCatalog();
+      })
+      .subscribe();
+
+    return () => {
+      supabase.removeChannel(channel);
+    };
+  }, [loadPublicCatalog]);
+
+  // Supabase Realtime — instant Admin live alerts & orders from ANY customer phone!
+  useEffect(() => {
+    if (!adminAuthed) return;
+
+    const adminChannel = supabase
+      .channel('de3bs-admin-live')
+      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'orders' }, (payload) => {
+        const order = mapOrderFromDb(payload.new as Record<string, any>);
+        setData((prev) => ({
+          ...prev,
+          orders: [order, ...prev.orders.filter((o) => o.id !== order.id)],
+        }));
+      })
+      .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'orders' }, (payload) => {
+        const order = mapOrderFromDb(payload.new as Record<string, any>);
+        setData((prev) => ({
+          ...prev,
+          orders: prev.orders.map((o) => (o.id === order.id ? order : o)),
+        }));
+      })
+      .on(
+        'postgres_changes',
+        { event: 'INSERT', schema: 'public', table: 'admin_notifications' },
+        (payload) => {
+          const n = mapNotificationFromDb(payload.new as Record<string, any>);
+          setData((prev) => ({
+            ...prev,
+            notifications: [n, ...prev.notifications.filter((x) => x.id !== n.id)].slice(0, 100),
+          }));
+          if (soundRef.current) playNotificationChime();
+          if (desktopRef.current) {
+            triggerDesktopNotification(n.titleAr, n.bodyAr);
+          }
+          notify(
+            langRef.current === 'ar'
+              ? `🔔 ${n.titleAr}: ${n.bodyAr}`
+              : `🔔 ${n.titleEn}: ${n.bodyEn}`,
+            'gold'
+          );
+        }
+      )
+      .on(
+        'postgres_changes',
+        { event: 'INSERT', schema: 'public', table: 'exchange_requests' },
+        (payload) => {
+          const req = mapExchangeFromDb(payload.new as Record<string, any>);
+          setData((prev) => ({
+            ...prev,
+            exchangeRequests: [req, ...prev.exchangeRequests.filter((x) => x.id !== req.id)],
+          }));
+        }
+      )
+      .subscribe();
+
+    return () => {
+      supabase.removeChannel(adminChannel);
+    };
+  }, [adminAuthed, notify]);
 
   const setLang = (l: Language) => setLangState(l);
   const toggleLang = () => setLangState((prev) => (prev === 'ar' ? 'en' : 'ar'));
@@ -302,71 +463,117 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     [data.publicAlerts, data.offers]
   );
 
-  const verifyPassword = async (candidate: string): Promise<boolean> => {
-    const clean = candidate.trim();
-    if (!clean) return false;
-    const savedHash = data.settings.adminPasswordHash;
-    if (savedHash) {
-      const candidateHash = await sha256Hex(clean);
-      return candidateHash === savedHash;
+  // Real Supabase Auth: Sign In
+  const loginAdmin = async (
+    email: string,
+    password: string
+  ): Promise<{ ok: boolean; error?: string }> => {
+    const { data: res, error } = await supabase.auth.signInWithPassword({
+      email: email.trim(),
+      password,
+    });
+    if (error || !res.user) {
+      return { ok: false, error: error?.message || 'Invalid credentials' };
     }
-    // Legacy plaintext or initial bootstrap password
-    const expected = data.settings.adminPassword || INITIAL_FALLBACK_PW;
-    return clean === expected;
-  };
+    const { data: adminRow } = await supabase
+      .from('admin_users')
+      .select('user_id, email')
+      .eq('user_id', res.user.id)
+      .maybeSingle();
 
-  const loginAdmin = async (password: string): Promise<boolean> => {
-    const ok = await verifyPassword(password);
-    if (ok) {
-      setAdminAuthed(true);
-      try {
-        sessionStorage.setItem('de3bs_admin_auth', '1');
-      } catch {
-        // ignore
-      }
-      // Auto-upgrade plaintext / empty password to SHA-256 hash
-      if (!data.settings.adminPasswordHash) {
-        const hashed = await sha256Hex(password.trim());
-        setData((prev) => ({
-          ...prev,
-          settings: {
-            ...prev.settings,
-            adminPasswordHash: hashed,
-            adminPassword: '',
-          },
-        }));
-      }
-      return true;
+    if (!adminRow) {
+      await supabase.auth.signOut();
+      return { ok: false, error: lang === 'ar' ? 'هذا الحساب ليس له صلاحية الأدمن' : 'Not an admin account' };
     }
-    return false;
-  };
-
-  const changeAdminPassword = async (
-    currentPw: string,
-    nextPw: string
-  ): Promise<{ ok: boolean; reason?: 'wrong' | 'short' }> => {
-    const ok = await verifyPassword(currentPw);
-    if (!ok) return { ok: false, reason: 'wrong' };
-    if (nextPw.trim().length < 6) return { ok: false, reason: 'short' };
-    const hashed = await sha256Hex(nextPw.trim());
-    setData((prev) => ({
-      ...prev,
-      settings: {
-        ...prev.settings,
-        adminPasswordHash: hashed,
-        adminPassword: '',
-      },
-    }));
+    setAdminAuthed(true);
+    setAdminEmail(res.user.email || adminRow.email);
+    setAdminClaimed(true);
+    await loadAdminData();
     return { ok: true };
   };
 
-  const logoutAdmin = () => {
-    setAdminAuthed(false);
-    try {
-      sessionStorage.removeItem('de3bs_admin_auth');
-    } catch {
-      // ignore
+  // One-time initial Owner Account Setup (server permanently locks after first owner!)
+  const setupInitialOwner = async (
+    email: string,
+    password: string
+  ): Promise<{ ok: boolean; error?: string }> => {
+    const cleanEmail = email.trim().toLowerCase();
+    const { data: signRes, error: signErr } = await supabase.auth.signUp({
+      email: cleanEmail,
+      password,
+    });
+    if (signErr) {
+      return { ok: false, error: signErr.message };
     }
+    if (!signRes.session) {
+      // Email confirmation enabled on project — advise owner clearly
+      return {
+        ok: false,
+        error:
+          lang === 'ar'
+            ? 'تم إنشاء الحساب! افتح إيميلك لتأكيد الرسالة ثم سجل دخول هنا.'
+            : 'Account created! Verify your email then sign in.',
+      };
+    }
+    const { error: claimErr } = await supabase.rpc('claim_initial_admin');
+    if (claimErr) {
+      await supabase.auth.signOut();
+      return { ok: false, error: claimErr.message };
+    }
+    setAdminAuthed(true);
+    setAdminEmail(cleanEmail);
+    setAdminClaimed(true);
+    await loadAdminData();
+    return { ok: true };
+  };
+
+  // Real Supabase server-side password update
+  const changeAdminPassword = async (
+    nextPw: string
+  ): Promise<{ ok: boolean; error?: string }> => {
+    if (nextPw.trim().length < 6) {
+      return {
+        ok: false,
+        error:
+          lang === 'ar'
+            ? 'كلمة المرور الجديدة يجب أن تكون 6 أحرف على الأقل'
+            : 'Password must be at least 6 characters',
+      };
+    }
+    const { error } = await supabase.auth.updateUser({ password: nextPw.trim() });
+    if (error) return { ok: false, error: error.message };
+    return { ok: true };
+  };
+
+  const logoutAdmin = async () => {
+    await supabase.auth.signOut();
+    setAdminAuthed(false);
+    setAdminEmail(null);
+  };
+
+  // Safe remote order tracking RPC (zero PII leak!)
+  const trackOrderRemote = async (query: string): Promise<Order[]> => {
+    const clean = query.trim();
+    if (!clean) return [];
+    const { data: rows, error } = await supabase.rpc('track_order', { p_query: clean });
+    if (error || !Array.isArray(rows)) return [];
+    return rows.map((r: any) => ({
+      id: r.id,
+      orderNumber: r.order_number,
+      customerName: r.customer_first_name || '',
+      phone: '',
+      governorate: r.governorate || '',
+      address: '',
+      items: Array.isArray(r.items) ? r.items : [],
+      subtotal: null,
+      hasUnpricedItems: true,
+      status: (r.status || 'pending') as OrderStatus,
+      trackingCode: r.tracking_code || '',
+      trackingNote: r.tracking_note || '',
+      statusHistory: Array.isArray(r.status_history) ? r.status_history : [],
+      createdAt: r.created_at,
+      updatedAt: r.updated_at,
+    }));
   };
 
   const addToCart = (productId: string, size: string, color?: string, qty = 1) => {
@@ -395,6 +602,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   const clearCart = () => setCart([]);
 
+  // Admin Mutations (optimistic + persisted to Supabase!)
   const upsertProduct = (product: Product) => {
     setData((prev) => {
       const exists = prev.products.some((p) => p.id === product.id);
@@ -403,6 +611,12 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         : [product, ...prev.products];
       return { ...prev, products };
     });
+    supabase
+      .from('products')
+      .upsert(mapProductToDb(product))
+      .then(({ error }) => {
+        if (error) notify(error.message, 'error');
+      });
   };
 
   const deleteProduct = (id: string) => {
@@ -411,34 +625,40 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       products: prev.products.filter((p) => p.id !== id),
     }));
     setCart((prev) => prev.filter((i) => i.productId !== id));
+    supabase
+      .from('products')
+      .delete()
+      .eq('id', id)
+      .then(({ error }) => {
+        if (error) notify(error.message, 'error');
+      });
   };
 
   const duplicateProduct = (id: string) => {
-    setData((prev) => {
-      const orig = prev.products.find((p) => p.id === id);
-      if (!orig) return prev;
-      const copy: Product = {
-        ...orig,
-        id: `prod-${Date.now()}`,
-        sku: `${orig.sku}-COPY`,
-        nameAr: `${orig.nameAr} (نسخة)`,
-        nameEn: `${orig.nameEn} COPY`,
-        createdAt: new Date().toISOString(),
-      };
-      return { ...prev, products: [copy, ...prev.products] };
-    });
+    const orig = data.products.find((p) => p.id === id);
+    if (!orig) return;
+    const copy: Product = {
+      ...orig,
+      id: `prod-${Date.now()}`,
+      sku: `${orig.sku}-COPY`,
+      nameAr: `${orig.nameAr} (نسخة)`,
+      nameEn: `${orig.nameEn} COPY`,
+      createdAt: new Date().toISOString(),
+    };
+    upsertProduct(copy);
   };
 
   const bulkUpdatePrices = (
     updates: Array<{ id: string; price: number | null; compareAtPrice: number | null }>
   ) => {
     const map = new Map(updates.map((u) => [u.id, u]));
+    const updatedProducts: Product[] = [];
     setData((prev) => ({
       ...prev,
       products: prev.products.map((p) => {
         const u = map.get(p.id);
         if (!u) return p;
-        return {
+        const next: Product = {
           ...p,
           price: u.price,
           compareAtPrice: u.compareAtPrice,
@@ -449,8 +669,13 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
                 ? ''
                 : p.badge,
         };
+        updatedProducts.push(next);
+        return next;
       }),
     }));
+    Promise.all(
+      updatedProducts.map((p) => supabase.from('products').upsert(mapProductToDb(p)))
+    ).catch((err) => console.warn(err));
   };
 
   const upsertCategory = (cat: Category) => {
@@ -464,6 +689,12 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         categories: categories.sort((a, b) => a.order - b.order),
       };
     });
+    supabase
+      .from('categories')
+      .upsert(mapCategoryToDb(cat))
+      .then(({ error }) => {
+        if (error) notify(error.message, 'error');
+      });
   };
 
   const deleteCategory = (id: string) => {
@@ -472,13 +703,28 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       categories: prev.categories.filter((c) => c.id !== id),
     }));
     if (selectedCategoryId === id) setSelectedCategoryId('all');
+    supabase
+      .from('categories')
+      .delete()
+      .eq('id', id)
+      .then(({ error }) => {
+        if (error) notify(error.message, 'error');
+      });
   };
 
   const updateSettings = (patch: Partial<StoreSettings>) => {
-    setData((prev) => ({
-      ...prev,
-      settings: { ...prev.settings, ...patch },
-    }));
+    setData((prev) => {
+      const merged = { ...prev.settings, ...patch };
+      // Never persist secret fields to public store_settings
+      const { adminPassword: _a, adminPasswordHash: _b, subscribers: _s, ...publicOnly } = merged;
+      supabase
+        .from('store_settings')
+        .upsert({ id: 'main', data: publicOnly, updated_at: new Date().toISOString() })
+        .then(({ error }) => {
+          if (error) console.warn('Settings sync error:', error.message);
+        });
+      return { ...prev, settings: merged };
+    });
   };
 
   const addOrder = (
@@ -486,9 +732,10 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   ): Order => {
     const now = new Date().toISOString();
     const orderNumber = `D3B-${Math.floor(100000 + Math.random() * 900000)}`;
+    const id = `ord-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
     const order: Order = {
       ...orderInput,
-      id: `ord-${Date.now()}`,
+      id,
       orderNumber,
       status: 'pending',
       trackingCode: '',
@@ -497,23 +744,36 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       createdAt: now,
       updatedAt: now,
     };
-    const notification: AdminNotification = {
-      id: `notif-${Date.now()}`,
-      type: 'order',
-      titleAr: `طلب حجز جديد #${orderNumber}`,
-      titleEn: `New Order #${orderNumber}`,
-      bodyAr: `${orderInput.customerName} (${orderInput.phone}) — ${orderInput.items.length} منتج`,
-      bodyEn: `${orderInput.customerName} (${orderInput.phone}) — ${orderInput.items.length} item(s)`,
-      refId: order.id,
-      read: false,
-      createdAt: now,
-    };
-    setData((prev) => ({
-      ...prev,
-      orders: [order, ...prev.orders],
-      notifications: [notification, ...prev.notifications].slice(0, 100),
-    }));
-    broadcastAlert(notification);
+
+    supabase
+      .from('orders')
+      .insert({
+        id: order.id,
+        order_number: order.orderNumber,
+        customer_name: order.customerName,
+        phone: order.phone,
+        phone_norm: normalizePhoneDigits(order.phone),
+        governorate: order.governorate,
+        address: order.address,
+        notes: order.notes || '',
+        items: order.items,
+        subtotal: order.subtotal,
+        has_unpriced_items: order.hasUnpricedItems,
+        status: 'pending',
+        tracking_code: '',
+        tracking_note: '',
+        status_history: order.statusHistory,
+      })
+      .then(({ error }) => {
+        if (error) console.warn('Order insert error:', error.message);
+      });
+
+    if (adminAuthed) {
+      setData((prev) => ({
+        ...prev,
+        orders: [order, ...prev.orders],
+      }));
+    }
     return order;
   };
 
@@ -526,28 +786,54 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     patch: { status: OrderStatus; trackingCode?: string; trackingNote?: string }
   ) => {
     const now = new Date().toISOString();
+    let nextRow: Order | null = null;
     setData((prev) => ({
       ...prev,
       orders: prev.orders.map((o) => {
         if (o.id !== id) return o;
-        const history = Array.isArray(o.statusHistory) ? [...o.statusHistory] : [{ status: o.status, at: o.createdAt }];
-        if (o.status !== patch.status || (patch.trackingNote && patch.trackingNote !== o.trackingNote)) {
+        const history = Array.isArray(o.statusHistory)
+          ? [...o.statusHistory]
+          : [{ status: o.status, at: o.createdAt }];
+        if (
+          o.status !== patch.status ||
+          (patch.trackingNote && patch.trackingNote !== o.trackingNote)
+        ) {
           history.unshift({
             status: patch.status,
             note: patch.trackingNote?.trim() || undefined,
             at: now,
           });
         }
-        return {
+        nextRow = {
           ...o,
           status: patch.status,
-          trackingCode: patch.trackingCode !== undefined ? patch.trackingCode.trim() : o.trackingCode,
-          trackingNote: patch.trackingNote !== undefined ? patch.trackingNote.trim() : o.trackingNote,
+          trackingCode:
+            patch.trackingCode !== undefined ? patch.trackingCode.trim() : o.trackingCode,
+          trackingNote:
+            patch.trackingNote !== undefined ? patch.trackingNote.trim() : o.trackingNote,
           statusHistory: history.slice(0, 30),
           updatedAt: now,
         };
+        return nextRow;
       }),
     }));
+
+    if (nextRow) {
+      const nr = nextRow as Order;
+      supabase
+        .from('orders')
+        .update({
+          status: nr.status,
+          tracking_code: nr.trackingCode || '',
+          tracking_note: nr.trackingNote || '',
+          status_history: nr.statusHistory || [],
+          updated_at: now,
+        })
+        .eq('id', id)
+        .then(({ error }) => {
+          if (error) notify(error.message, 'error');
+        });
+    }
   };
 
   const deleteOrder = (id: string) => {
@@ -555,44 +841,50 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       ...prev,
       orders: prev.orders.filter((o) => o.id !== id),
     }));
+    supabase
+      .from('orders')
+      .delete()
+      .eq('id', id)
+      .then(({ error }) => {
+        if (error) notify(error.message, 'error');
+      });
   };
 
   const addExchangeRequest = (
     reqInput: Omit<ExchangeRequest, 'id' | 'createdAt' | 'status'>
   ): ExchangeRequest => {
+    const id = `exc-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
     const req: ExchangeRequest = {
       ...reqInput,
-      id: `exc-${Date.now()}`,
+      id,
       status: 'new',
       createdAt: new Date().toISOString(),
     };
-    const notification: AdminNotification = {
-      id: `notif-${Date.now()}`,
-      type: 'exchange',
-      titleAr: `طلب استبدال #${reqInput.orderNumber}`,
-      titleEn: `Exchange Request #${reqInput.orderNumber}`,
-      bodyAr: `هاتف: ${reqInput.phone} — ${reqInput.reason}`,
-      bodyEn: `Phone: ${reqInput.phone} — ${reqInput.reason}`,
-      refId: req.id,
-      read: false,
-      createdAt: new Date().toISOString(),
-    };
-    setData((prev) => ({
-      ...prev,
-      exchangeRequests: [req, ...prev.exchangeRequests],
-      notifications: [notification, ...prev.notifications].slice(0, 100),
-    }));
-    broadcastAlert(notification);
+    supabase
+      .from('exchange_requests')
+      .insert({
+        id: req.id,
+        order_number: req.orderNumber,
+        phone: req.phone,
+        reason: req.reason,
+        status: 'new',
+      })
+      .then(({ error }) => {
+        if (error) console.warn('Exchange insert error:', error.message);
+      });
     return req;
   };
 
   const toggleExchangeStatus = (id: string) => {
+    const target = data.exchangeRequests.find((r) => r.id === id);
+    const nextStatus = target?.status === 'new' ? 'done' : 'new';
     setData((prev) => ({
       ...prev,
       exchangeRequests: prev.exchangeRequests.map((r) =>
-        r.id === id ? { ...r, status: r.status === 'new' ? 'done' : 'new' } : r
+        r.id === id ? { ...r, status: nextStatus } : r
       ),
     }));
+    supabase.from('exchange_requests').update({ status: nextStatus }).eq('id', id);
   };
 
   const deleteExchangeRequest = (id: string) => {
@@ -600,6 +892,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       ...prev,
       exchangeRequests: prev.exchangeRequests.filter((r) => r.id !== id),
     }));
+    supabase.from('exchange_requests').delete().eq('id', id);
   };
 
   const upsertOffer = (offer: OfferItem) => {
@@ -610,6 +903,12 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         : [offer, ...prev.offers];
       return { ...prev, offers };
     });
+    supabase
+      .from('offers')
+      .upsert(mapOfferToDb(offer))
+      .then(({ error }) => {
+        if (error) notify(error.message, 'error');
+      });
   };
 
   const deleteOffer = (id: string) => {
@@ -617,6 +916,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       ...prev,
       offers: prev.offers.filter((o) => o.id !== id),
     }));
+    supabase.from('offers').delete().eq('id', id);
   };
 
   const upsertPublicAlert = (alert: PublicAlert) => {
@@ -627,6 +927,12 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         : [alert, ...prev.publicAlerts];
       return { ...prev, publicAlerts };
     });
+    supabase
+      .from('public_alerts')
+      .upsert(mapPublicAlertToDb(alert))
+      .then(({ error }) => {
+        if (error) notify(error.message, 'error');
+      });
   };
 
   const deletePublicAlert = (id: string) => {
@@ -634,6 +940,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       ...prev,
       publicAlerts: prev.publicAlerts.filter((a) => a.id !== id),
     }));
+    supabase.from('public_alerts').delete().eq('id', id);
   };
 
   const markNotificationRead = (id: string) => {
@@ -641,6 +948,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       ...prev,
       notifications: prev.notifications.map((n) => (n.id === id ? { ...n, read: true } : n)),
     }));
+    supabase.from('admin_notifications').update({ read: true }).eq('id', id);
   };
 
   const markAllNotificationsRead = () => {
@@ -648,37 +956,25 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       ...prev,
       notifications: prev.notifications.map((n) => ({ ...n, read: true })),
     }));
+    supabase.from('admin_notifications').update({ read: true }).eq('read', false);
   };
 
   const clearNotifications = () => {
     setData((prev) => ({ ...prev, notifications: [] }));
+    supabase.from('admin_notifications').delete().neq('id', '');
   };
 
   const addSubscriber = (email: string) => {
     const clean = email.trim().toLowerCase();
     if (!clean) return;
-    const notification: AdminNotification = {
-      id: `notif-${Date.now()}`,
-      type: 'subscriber',
-      titleAr: 'مشترك جديد في النشرة',
-      titleEn: 'New Email Subscriber',
-      bodyAr: clean,
-      bodyEn: clean,
-      read: false,
-      createdAt: new Date().toISOString(),
-    };
-    setData((prev) => {
-      if (prev.settings.subscribers.includes(clean)) return prev;
-      return {
-        ...prev,
-        notifications: [notification, ...prev.notifications].slice(0, 100),
-        settings: {
-          ...prev.settings,
-          subscribers: [clean, ...prev.settings.subscribers],
-        },
-      };
-    });
-    broadcastAlert(notification);
+    supabase
+      .from('subscribers')
+      .insert({ email: clean })
+      .then(({ error }) => {
+        if (error && !error.message.includes('duplicate')) {
+          console.warn('Subscriber insert error:', error.message);
+        }
+      });
   };
 
   const replaceAllData = (next: StoreData) => {
@@ -700,6 +996,9 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     <StoreContext.Provider
       value={{
         data,
+        cloudReady,
+        adminClaimed,
+        adminEmail,
         lang,
         setLang,
         toggleLang,
@@ -731,8 +1030,10 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         setAdminOpen,
         adminAuthed,
         loginAdmin,
+        setupInitialOwner,
         changeAdminPassword,
         logoutAdmin,
+        trackOrderRemote,
         unreadNotifications,
         publicAlertsCount,
         upsertProduct,

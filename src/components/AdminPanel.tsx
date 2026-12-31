@@ -27,6 +27,7 @@ import {
   X,
 } from 'lucide-react';
 import { useStore } from '../context/StoreContext';
+import { uploadImageToSupabase } from '../lib/dbMappers';
 import {
   buildWhatsAppOrderUrl,
   exportStoreBackup,
@@ -55,11 +56,15 @@ type AdminTab =
 export const AdminPanel: React.FC = () => {
   const {
     data,
+    cloudReady,
+    adminClaimed,
+    adminEmail,
     lang,
     adminOpen,
     setAdminOpen,
     adminAuthed,
     loginAdmin,
+    setupInitialOwner,
     changeAdminPassword,
     logoutAdmin,
     unreadNotifications,
@@ -77,7 +82,9 @@ export const AdminPanel: React.FC = () => {
   } = useStore();
 
   const isAr = lang === 'ar';
+  const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [setupConfirm, setSetupConfirm] = useState('');
   const [authError, setAuthError] = useState('');
   const [authBusy, setAuthBusy] = useState(false);
   const [tab, setTab] = useState<AdminTab>('overview');
@@ -92,8 +99,7 @@ export const AdminPanel: React.FC = () => {
   const [quickGroupUrl, setQuickGroupUrl] = useState(data.settings.whatsappGroupUrl || '');
   const [quickWaNumber, setQuickWaNumber] = useState(data.settings.whatsappNumber || '');
 
-  // Change password state
-  const [curPw, setCurPw] = useState('');
+  // Change password state (server-side via Supabase Auth!)
   const [newPw, setNewPw] = useState('');
   const [confirmPw, setConfirmPw] = useState('');
   const [pwBusy, setPwBusy] = useState(false);
@@ -114,8 +120,9 @@ export const AdminPanel: React.FC = () => {
     setTab('settings');
   };
 
-  // Secure opaque login gate (NO plaintext default password hint displayed!)
+  // Real Supabase Auth Login / One-time Owner Setup Gate (zero hardcoded secrets!)
   if (!adminAuthed) {
+    const isSetup = adminClaimed === false;
     return (
       <div
         className="fixed inset-0 z-[999] flex items-center justify-center p-4"
@@ -148,39 +155,91 @@ export const AdminPanel: React.FC = () => {
               <Lock className="h-5 w-5" />
             </div>
             <h2 className="pt-2 text-lg font-bold">
-              {isAr ? 'بوابة الإدارة الخاصة' : 'Restricted Admin Access'}
+              {isSetup
+                ? isAr
+                  ? 'تفعيل حساب المالك (مرة واحدة فقط)'
+                  : 'Initial Owner Setup'
+                : isAr
+                  ? 'بوابة الإدارة الخاصة'
+                  : 'Restricted Admin Access'}
             </h2>
             <p className="text-xs text-[#a8a293]">
-              {isAr
-                ? 'أدخل كلمة المرور للمتابعة إلى لوحة تحكم De3bs'
-                : 'Enter your administrator password to continue'}
+              {isSetup
+                ? isAr
+                  ? 'أنشئ بريدك وكلمة مرورك الخاصة لإدارة متجر De3bs. بعد التفعيل يُقفل التسجيل نهائياً.'
+                  : 'Create your owner email & password. Setup locks permanently once claimed.'
+                : isAr
+                  ? 'سجّل الدخول بحساب الأدمن المحمي عبر Supabase'
+                  : 'Sign in with your Supabase-protected admin account'}
             </p>
           </div>
 
           <form
             onSubmit={async (e) => {
               e.preventDefault();
+              setAuthError('');
+              if (isSetup) {
+                if (password.length < 6) {
+                  setAuthError(isAr ? 'كلمة المرور يجب أن تكون 6 أحرف على الأقل' : 'Min 6 characters');
+                  return;
+                }
+                if (password !== setupConfirm) {
+                  setAuthError(isAr ? 'كلمة المرور وتأكيدها غير متطابقين' : 'Passwords do not match');
+                  return;
+                }
+                setAuthBusy(true);
+                const res = await setupInitialOwner(email, password);
+                setAuthBusy(false);
+                if (!res.ok) {
+                  setAuthError(res.error || (isAr ? 'فشل تفعيل الحساب' : 'Setup failed'));
+                } else {
+                  setPassword('');
+                  setSetupConfirm('');
+                }
+                return;
+              }
               setAuthBusy(true);
-              const ok = await loginAdmin(password);
+              const res = await loginAdmin(email, password);
               setAuthBusy(false);
-              if (ok) {
+              if (res.ok) {
                 setAuthError('');
                 setPassword('');
               } else {
-                setAuthError(isAr ? 'كلمة المرور غير صحيحة' : 'Incorrect password');
+                setAuthError(isAr ? 'البريد أو كلمة المرور غير صحيحة' : 'Invalid email or password');
               }
             }}
             className="space-y-3"
           >
             <input
+              type="email"
+              required
+              dir="ltr"
+              autoComplete="email"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              placeholder={isAr ? 'البريد الإلكتروني (Email)' : 'Admin Email'}
+              className="w-full rounded-xl border border-white/15 bg-[#121215] px-4 py-3 text-center text-sm text-white focus:border-[#b8c8dc] focus:outline-none"
+            />
+            <input
               type="password"
               required
-              autoComplete="current-password"
+              autoComplete={isSetup ? 'new-password' : 'current-password'}
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               placeholder={isAr ? 'كلمة المرور' : 'Password'}
               className="w-full rounded-xl border border-white/15 bg-[#121215] px-4 py-3 text-center text-sm text-white focus:border-[#b8c8dc] focus:outline-none"
             />
+            {isSetup && (
+              <input
+                type="password"
+                required
+                autoComplete="new-password"
+                value={setupConfirm}
+                onChange={(e) => setSetupConfirm(e.target.value)}
+                placeholder={isAr ? 'تأكيد كلمة المرور' : 'Confirm Password'}
+                className="w-full rounded-xl border border-white/15 bg-[#121215] px-4 py-3 text-center text-sm text-white focus:border-[#b8c8dc] focus:outline-none"
+              />
+            )}
             {authError && <p className="text-xs text-red-400">{authError}</p>}
             <button
               type="submit"
@@ -190,10 +249,14 @@ export const AdminPanel: React.FC = () => {
               {authBusy
                 ? isAr
                   ? 'جاري التحقق...'
-                  : 'Verifying...'
-                : isAr
-                  ? 'دخول آمن'
-                  : 'Sign In'}
+                  : 'Working...'
+                : isSetup
+                  ? isAr
+                    ? 'تفعيل حساب المالك والدخول'
+                    : 'Claim Owner Account'
+                  : isAr
+                    ? 'دخول آمن'
+                    : 'Sign In'}
             </button>
           </form>
         </div>
@@ -247,25 +310,15 @@ export const AdminPanel: React.FC = () => {
       return;
     }
     setPwBusy(true);
-    const res = await changeAdminPassword(curPw, newPw);
+    const res = await changeAdminPassword(newPw);
     setPwBusy(false);
     if (!res.ok) {
-      notify(
-        res.reason === 'wrong'
-          ? isAr
-            ? 'كلمة المرور الحالية غير صحيحة'
-            : 'Current password is incorrect'
-          : isAr
-            ? 'كلمة المرور الجديدة يجب أن تكون 6 أحرف على الأقل'
-            : 'Password must be at least 6 characters',
-        'error'
-      );
+      notify(res.error || (isAr ? 'فشل تحديث كلمة المرور' : 'Update failed'), 'error');
       return;
     }
-    setCurPw('');
     setNewPw('');
     setConfirmPw('');
-    notify(isAr ? 'تم تغيير كلمة المرور وتشفيرها بنجاح!' : 'Password changed & hashed!', 'success');
+    notify(isAr ? 'تم تغيير كلمة المرور على السيرفر بنجاح!' : 'Password updated on server!', 'success');
   };
 
   const handleExport = async () => {
@@ -298,11 +351,16 @@ export const AdminPanel: React.FC = () => {
 
   const handleAssetUpload = async (file: File | undefined, key: 'logoImage' | 'heroImage') => {
     if (!file) return;
-    const dataUrl = await readFileAsCompressedDataUrl(file, key === 'logoImage' ? 600 : 1600);
-    const ref = await saveImageToDB(dataUrl);
+    let ref = '';
+    try {
+      ref = await uploadImageToSupabase(file, key === 'logoImage' ? 'branding' : 'hero');
+    } catch {
+      const dataUrl = await readFileAsCompressedDataUrl(file, key === 'logoImage' ? 600 : 1600);
+      ref = await saveImageToDB(dataUrl);
+    }
     setSettingsDraft((prev) => ({ ...prev, [key]: ref }));
     updateSettings({ [key]: ref });
-    notify(isAr ? 'تم تحديث الصورة' : 'Image updated', 'success');
+    notify(isAr ? 'تم رفع وتحديث الصورة سحابياً!' : 'Image uploaded live!', 'success');
   };
 
   const closeAdmin = () => {
@@ -318,9 +376,14 @@ export const AdminPanel: React.FC = () => {
       <header className="flex flex-wrap items-center justify-between gap-3 border-b border-[#b8c8dc]/25 bg-[#0b0b0c] px-4 py-3 sm:px-6">
         <div className="flex items-center gap-3">
           <BrandLogo size="sm" spinMode="spin-header" />
-          <span className="rounded-full border border-[#b8c8dc]/40 bg-[#14171c] px-2.5 py-0.5 font-mono text-[10px] font-bold uppercase tracking-widest text-[#dce8f7]">
-            ADMIN
+          <span className="rounded-full border border-emerald-500/40 bg-emerald-500/15 px-2.5 py-0.5 font-mono text-[10px] font-bold uppercase tracking-widest text-emerald-300">
+            {cloudReady ? 'CLOUD LIVE' : 'ADMIN'}
           </span>
+          {adminEmail && (
+            <span className="hidden lg:inline font-mono text-[10px] text-[#a8a293]">
+              {adminEmail}
+            </span>
+          )}
         </div>
 
         <div className="flex items-center gap-2">
@@ -990,19 +1053,10 @@ export const AdminPanel: React.FC = () => {
                   <div className="flex items-center gap-2 text-[#dce8f7]">
                     <KeyRound className="h-4 w-4 text-[#e5c35b]" />
                     <h3 className="text-sm font-bold">
-                      {isAr ? 'تغيير كلمة مرور الأدمن (مشفّرة SHA-256)' : 'Change Admin Password (SHA-256)'}
+                      {isAr ? 'تغيير كلمة مرور الأدمن (Supabase Auth)' : 'Change Admin Password'}
                     </h3>
                   </div>
-                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-                    <input
-                      type="password"
-                      required
-                      autoComplete="current-password"
-                      value={curPw}
-                      onChange={(e) => setCurPw(e.target.value)}
-                      placeholder={isAr ? 'كلمة المرور الحالية' : 'Current password'}
-                      className="rounded-lg border border-white/15 bg-[#080a0d] px-3 py-2.5 text-xs focus:border-[#d4af37] focus:outline-none"
-                    />
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                     <input
                       type="password"
                       required

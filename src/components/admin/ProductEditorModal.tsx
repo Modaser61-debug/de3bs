@@ -1,6 +1,7 @@
 import React, { useRef, useState } from 'react';
 import { ImagePlus, Plus, Star, Trash2, Upload, X } from 'lucide-react';
 import { useStore } from '../../context/StoreContext';
+import { uploadImageToSupabase } from '../../lib/dbMappers';
 import { readFileAsCompressedDataUrl, saveImageToDB } from '../../lib/storage';
 import type { Product, ProductColor } from '../../types';
 import { SmartImage } from '../SmartImage';
@@ -67,9 +68,14 @@ export const ProductEditorModal: React.FC<ProductEditorModalProps> = ({
       const refs: string[] = [];
       for (const file of Array.from(files)) {
         if (!file.type.startsWith('image/')) continue;
-        const dataUrl = await readFileAsCompressedDataUrl(file, 1200);
-        const ref = await saveImageToDB(dataUrl);
-        refs.push(ref);
+        try {
+          const publicUrl = await uploadImageToSupabase(file, 'products');
+          refs.push(publicUrl);
+        } catch {
+          const dataUrl = await readFileAsCompressedDataUrl(file, 1200);
+          const ref = await saveImageToDB(dataUrl);
+          refs.push(ref);
+        }
       }
       setImages((prev) => [...prev, ...refs]);
       notify(isAr ? `تم رفع ${refs.length} صورة بنجاح` : `Uploaded ${refs.length} image(s)`, 'success');
