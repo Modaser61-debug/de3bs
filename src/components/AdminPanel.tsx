@@ -65,7 +65,7 @@ export const AdminPanel: React.FC = () => {
     adminAuthed,
     loginAdmin,
     setupInitialOwner,
-    changeAdminPassword,
+    changeAdminCredentials,
     logoutAdmin,
     unreadNotifications,
     upsertProduct,
@@ -82,7 +82,7 @@ export const AdminPanel: React.FC = () => {
   } = useStore();
 
   const isAr = lang === 'ar';
-  const [email, setEmail] = useState('');
+  const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [setupConfirm, setSetupConfirm] = useState('');
   const [authError, setAuthError] = useState('');
@@ -99,7 +99,9 @@ export const AdminPanel: React.FC = () => {
   const [quickGroupUrl, setQuickGroupUrl] = useState(data.settings.whatsappGroupUrl || '');
   const [quickWaNumber, setQuickWaNumber] = useState(data.settings.whatsappNumber || '');
 
-  // Change password state (server-side via Supabase Auth!)
+  // Change username / password state
+  const [curPw, setCurPw] = useState('');
+  const [newUser, setNewUser] = useState(adminEmail || '');
   const [newPw, setNewPw] = useState('');
   const [confirmPw, setConfirmPw] = useState('');
   const [pwBusy, setPwBusy] = useState(false);
@@ -117,6 +119,7 @@ export const AdminPanel: React.FC = () => {
 
   const openSettingsTab = () => {
     setSettingsDraft(data.settings);
+    setNewUser(adminEmail || '');
     setTab('settings');
   };
 
@@ -157,8 +160,8 @@ export const AdminPanel: React.FC = () => {
             <h2 className="pt-2 text-lg font-bold">
               {isSetup
                 ? isAr
-                  ? 'تفعيل حساب المالك (مرة واحدة فقط)'
-                  : 'Initial Owner Setup'
+                  ? 'اختر اليوزر والباسورد الخاص بيك'
+                  : 'Set Your Admin Login'
                 : isAr
                   ? 'بوابة الإدارة الخاصة'
                   : 'Restricted Admin Access'}
@@ -166,11 +169,11 @@ export const AdminPanel: React.FC = () => {
             <p className="text-xs text-[#a8a293]">
               {isSetup
                 ? isAr
-                  ? 'أنشئ بريدك وكلمة مرورك الخاصة لإدارة متجر De3bs. بعد التفعيل يُقفل التسجيل نهائياً.'
-                  : 'Create your owner email & password. Setup locks permanently once claimed.'
+                  ? 'حط اسم المستخدم وكلمة المرور اللي عاوزهم — مرة واحدة فقط وبيتشفّروا على السيرفر.'
+                  : 'Choose your username and password once — encrypted securely on the server.'
                 : isAr
-                  ? 'سجّل الدخول بحساب الأدمن المحمي عبر Supabase'
-                  : 'Sign in with your Supabase-protected admin account'}
+                  ? 'ادخل باسم المستخدم وكلمة المرور للوصول للوحة De3bs'
+                  : 'Sign in with your username and password'}
             </p>
           </div>
 
@@ -179,19 +182,23 @@ export const AdminPanel: React.FC = () => {
               e.preventDefault();
               setAuthError('');
               if (isSetup) {
+                if (username.trim().length < 3) {
+                  setAuthError(isAr ? 'اليوزر يجب أن يكون 3 أحرف على الأقل' : 'Username min 3 chars');
+                  return;
+                }
                 if (password.length < 6) {
-                  setAuthError(isAr ? 'كلمة المرور يجب أن تكون 6 أحرف على الأقل' : 'Min 6 characters');
+                  setAuthError(isAr ? 'الباسورد يجب أن يكون 6 أحرف على الأقل' : 'Min 6 characters');
                   return;
                 }
                 if (password !== setupConfirm) {
-                  setAuthError(isAr ? 'كلمة المرور وتأكيدها غير متطابقين' : 'Passwords do not match');
+                  setAuthError(isAr ? 'الباسورد وتأكيده غير متطابقين' : 'Passwords do not match');
                   return;
                 }
                 setAuthBusy(true);
-                const res = await setupInitialOwner(email, password);
+                const res = await setupInitialOwner(username, password);
                 setAuthBusy(false);
                 if (!res.ok) {
-                  setAuthError(res.error || (isAr ? 'فشل تفعيل الحساب' : 'Setup failed'));
+                  setAuthError(res.error || (isAr ? 'فشل الحفظ' : 'Setup failed'));
                 } else {
                   setPassword('');
                   setSetupConfirm('');
@@ -199,25 +206,25 @@ export const AdminPanel: React.FC = () => {
                 return;
               }
               setAuthBusy(true);
-              const res = await loginAdmin(email, password);
+              const res = await loginAdmin(username, password);
               setAuthBusy(false);
               if (res.ok) {
                 setAuthError('');
                 setPassword('');
               } else {
-                setAuthError(isAr ? 'البريد أو كلمة المرور غير صحيحة' : 'Invalid email or password');
+                setAuthError(res.error || (isAr ? 'اليوزر أو الباسورد غير صحيح' : 'Invalid login'));
               }
             }}
             className="space-y-3"
           >
             <input
-              type="email"
+              type="text"
               required
               dir="ltr"
-              autoComplete="email"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              placeholder={isAr ? 'البريد الإلكتروني (Email)' : 'Admin Email'}
+              autoComplete="username"
+              value={username}
+              onChange={(e) => setUsername(e.target.value)}
+              placeholder={isAr ? 'اسم المستخدم (Username)' : 'Username'}
               className="w-full rounded-xl border border-white/15 bg-[#121215] px-4 py-3 text-center text-sm text-white focus:border-[#b8c8dc] focus:outline-none"
             />
             <input
@@ -226,7 +233,7 @@ export const AdminPanel: React.FC = () => {
               autoComplete={isSetup ? 'new-password' : 'current-password'}
               value={password}
               onChange={(e) => setPassword(e.target.value)}
-              placeholder={isAr ? 'كلمة المرور' : 'Password'}
+              placeholder={isAr ? 'كلمة المرور (Password)' : 'Password'}
               className="w-full rounded-xl border border-white/15 bg-[#121215] px-4 py-3 text-center text-sm text-white focus:border-[#b8c8dc] focus:outline-none"
             />
             {isSetup && (
@@ -252,8 +259,8 @@ export const AdminPanel: React.FC = () => {
                   : 'Working...'
                 : isSetup
                   ? isAr
-                    ? 'تفعيل حساب المالك والدخول'
-                    : 'Claim Owner Account'
+                    ? 'حفظ اليوزر والباسورد والدخول'
+                    : 'Save Login & Enter'
                   : isAr
                     ? 'دخول آمن'
                     : 'Sign In'}
@@ -305,20 +312,21 @@ export const AdminPanel: React.FC = () => {
 
   const handlePasswordChange = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (newPw !== confirmPw) {
+    if (newPw && newPw !== confirmPw) {
       notify(isAr ? 'كلمة المرور الجديدة وتأكيدها غير متطابقين' : 'Passwords do not match', 'error');
       return;
     }
     setPwBusy(true);
-    const res = await changeAdminPassword(newPw);
+    const res = await changeAdminCredentials(curPw, newUser || adminEmail || 'admin', newPw);
     setPwBusy(false);
     if (!res.ok) {
-      notify(res.error || (isAr ? 'فشل تحديث كلمة المرور' : 'Update failed'), 'error');
+      notify(res.error || (isAr ? 'فشل تحديث البيانات' : 'Update failed'), 'error');
       return;
     }
+    setCurPw('');
     setNewPw('');
     setConfirmPw('');
-    notify(isAr ? 'تم تغيير كلمة المرور على السيرفر بنجاح!' : 'Password updated on server!', 'success');
+    notify(isAr ? 'تم تحديث اليوزر والباسورد على السيرفر بنجاح!' : 'Credentials updated!', 'success');
   };
 
   const handleExport = async () => {
@@ -1053,23 +1061,40 @@ export const AdminPanel: React.FC = () => {
                   <div className="flex items-center gap-2 text-[#dce8f7]">
                     <KeyRound className="h-4 w-4 text-[#e5c35b]" />
                     <h3 className="text-sm font-bold">
-                      {isAr ? 'تغيير كلمة مرور الأدمن (Supabase Auth)' : 'Change Admin Password'}
+                      {isAr ? 'تغيير اليوزر والباسورد (مشفر bcrypt على السيرفر)' : 'Change Username & Password'}
                     </h3>
                   </div>
                   <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                     <input
-                      type="password"
+                      type="text"
                       required
-                      minLength={6}
-                      autoComplete="new-password"
-                      value={newPw}
-                      onChange={(e) => setNewPw(e.target.value)}
-                      placeholder={isAr ? 'كلمة المرور الجديدة' : 'New password (min 6)'}
+                      dir="ltr"
+                      autoComplete="username"
+                      value={newUser}
+                      onChange={(e) => setNewUser(e.target.value)}
+                      placeholder={isAr ? 'اسم المستخدم الجديد' : 'Username'}
                       className="rounded-lg border border-white/15 bg-[#080a0d] px-3 py-2.5 text-xs focus:border-[#d4af37] focus:outline-none"
                     />
                     <input
                       type="password"
                       required
+                      autoComplete="current-password"
+                      value={curPw}
+                      onChange={(e) => setCurPw(e.target.value)}
+                      placeholder={isAr ? 'كلمة المرور الحالية (مطلوبة للتأكيد)' : 'Current password'}
+                      className="rounded-lg border border-white/15 bg-[#080a0d] px-3 py-2.5 text-xs focus:border-[#d4af37] focus:outline-none"
+                    />
+                    <input
+                      type="password"
+                      minLength={6}
+                      autoComplete="new-password"
+                      value={newPw}
+                      onChange={(e) => setNewPw(e.target.value)}
+                      placeholder={isAr ? 'كلمة مرور جديدة (اتركها فارغة لو مش هتغيرها)' : 'New password (optional)'}
+                      className="rounded-lg border border-white/15 bg-[#080a0d] px-3 py-2.5 text-xs focus:border-[#d4af37] focus:outline-none"
+                    />
+                    <input
+                      type="password"
                       minLength={6}
                       autoComplete="new-password"
                       value={confirmPw}
