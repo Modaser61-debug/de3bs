@@ -696,10 +696,36 @@ export const AdminPanel: React.FC = () => {
                               {new Date(ord.createdAt).toLocaleString(isAr ? 'ar-EG' : 'en-US')}
                             </p>
                           </div>
-                          <div className="flex items-center gap-2">
-                            <span className={`rounded-full border px-3 py-1 text-[11px] font-bold ${meta.cls}`}>
-                              {isAr ? meta.ar : meta.en}
-                            </span>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <select
+                              aria-label={isAr ? 'تغيير حالة الطلب' : 'Change order status'}
+                              value={ord.status}
+                              onChange={(e) => {
+                                const nextSt = e.target.value as OrderStatus;
+                                setOrderDrafts((prev) => ({
+                                  ...prev,
+                                  [ord.id]: { ...draft, status: nextSt },
+                                }));
+                                updateOrderTracking(ord.id, {
+                                  status: nextSt,
+                                  trackingCode: draft.trackingCode,
+                                  trackingNote: draft.trackingNote,
+                                });
+                                notify(
+                                  isAr
+                                    ? `تم تغيير حالة #${ord.orderNumber} إلى: ${ORDER_STATUS_META[nextSt].ar}`
+                                    : `Order #${ord.orderNumber} → ${ORDER_STATUS_META[nextSt].en}`,
+                                  'success'
+                                );
+                              }}
+                              className={`cursor-pointer rounded-full border px-3 py-1.5 text-xs font-bold focus:outline-none ${meta.cls}`}
+                            >
+                              {(Object.keys(ORDER_STATUS_META) as OrderStatus[]).map((st) => (
+                                <option key={st} value={st} className="bg-[#0b0c0e] text-white">
+                                  {isAr ? ORDER_STATUS_META[st].ar : ORDER_STATUS_META[st].en}
+                                </option>
+                              ))}
+                            </select>
                             <button
                               type="button"
                               onClick={() => deleteOrder(ord.id)}
@@ -708,6 +734,43 @@ export const AdminPanel: React.FC = () => {
                               <Trash2 className="h-3.5 w-3.5" />
                             </button>
                           </div>
+                        </div>
+
+                        {/* One-click quick status chips */}
+                        <div className="flex flex-wrap gap-1.5">
+                          {(Object.keys(ORDER_STATUS_META) as OrderStatus[]).map((st) => {
+                            const active = ord.status === st;
+                            return (
+                              <button
+                                key={st}
+                                type="button"
+                                onClick={() => {
+                                  setOrderDrafts((prev) => ({
+                                    ...prev,
+                                    [ord.id]: { ...draft, status: st },
+                                  }));
+                                  updateOrderTracking(ord.id, {
+                                    status: st,
+                                    trackingCode: draft.trackingCode,
+                                    trackingNote: draft.trackingNote,
+                                  });
+                                  notify(
+                                    isAr
+                                      ? `تم تحديث #${ord.orderNumber} إلى: ${ORDER_STATUS_META[st].ar}`
+                                      : `Updated #${ord.orderNumber} → ${ORDER_STATUS_META[st].en}`,
+                                    'success'
+                                  );
+                                }}
+                                className={`rounded-full border px-3 py-1 text-[11px] font-bold transition ${
+                                  active
+                                    ? `${ORDER_STATUS_META[st].cls} ring-1 ring-white/40`
+                                    : 'border-white/10 bg-[#0a0b0d] text-[#a8a293] hover:border-white/30 hover:text-white'
+                                }`}
+                              >
+                                {isAr ? ORDER_STATUS_META[st].ar : ORDER_STATUS_META[st].en}
+                              </button>
+                            );
+                          })}
                         </div>
 
                         <div className="grid grid-cols-1 gap-3 text-xs sm:grid-cols-2">
@@ -760,16 +823,17 @@ export const AdminPanel: React.FC = () => {
                           <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
                             <select
                               value={draft.status}
-                              onChange={(e) =>
+                              onChange={(e) => {
+                                const nextSt = e.target.value as OrderStatus;
                                 setOrderDrafts((prev) => ({
                                   ...prev,
-                                  [ord.id]: { ...draft, status: e.target.value as OrderStatus },
-                                }))
-                              }
+                                  [ord.id]: { ...draft, status: nextSt },
+                                }));
+                              }}
                               className="rounded-lg border border-white/15 bg-[#07080a] px-3 py-2 text-xs text-white focus:border-[#d4af37] focus:outline-none"
                             >
                               {(Object.keys(ORDER_STATUS_META) as OrderStatus[]).map((st) => (
-                                <option key={st} value={st}>
+                                <option key={st} value={st} className="bg-[#0b0c0e] text-white">
                                   {isAr ? ORDER_STATUS_META[st].ar : ORDER_STATUS_META[st].en}
                                 </option>
                               ))}

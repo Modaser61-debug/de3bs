@@ -220,16 +220,27 @@ export const CartDrawer: React.FC = () => {
                     : 'Your order has been logged and WhatsApp opened to finalize delivery details.'}
               </p>
               {lastOrderMsg && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    navigator.clipboard?.writeText(lastOrderMsg);
-                    notify(lang === 'ar' ? 'تم نسخ نص الطلب!' : 'Order text copied!', 'success');
-                  }}
-                  className="rounded-full border border-[var(--border-strong)] px-5 py-2 text-xs font-semibold text-[var(--text-accent)] hover:bg-[var(--bg-elevated)]"
-                >
-                  {lang === 'ar' ? 'نسخ رسالة الطلب مرة أخرى' : 'Copy order message again'}
-                </button>
+                <div className="flex w-full flex-col gap-2">
+                  <a
+                    href={buildWhatsAppOrderUrl(settings.whatsappNumber || '201090063687', lastOrderMsg)}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex w-full items-center justify-center gap-2 rounded-full bg-[#25d366] px-5 py-3 text-xs font-bold text-[#050505] hover:brightness-105"
+                  >
+                    <MessageCircle className="h-4 w-4" />
+                    <span>{lang === 'ar' ? 'فتح واتساب وإرسال الطلب' : 'Open WhatsApp & Send Order'}</span>
+                  </a>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      navigator.clipboard?.writeText(lastOrderMsg);
+                      notify(lang === 'ar' ? 'تم نسخ نص الطلب!' : 'Order text copied!', 'success');
+                    }}
+                    className="rounded-full border border-[var(--border-strong)] px-5 py-2 text-xs font-semibold text-[var(--text-accent)] hover:bg-[var(--bg-elevated)]"
+                  >
+                    {lang === 'ar' ? 'نسخ رسالة الطلب مرة أخرى' : 'Copy order message again'}
+                  </button>
+                </div>
               )}
               <button
                 type="button"

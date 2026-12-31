@@ -175,12 +175,32 @@ export function getDeliveryWindow(minDays: number, maxDays: number, lang: 'ar' |
   return `${fmt.format(d1)} — ${fmt.format(d2)}`;
 }
 
+export function normalizeEgyptWhatsApp(phone: string): string {
+  let clean = (phone || '').replace(/[^\d]/g, '');
+  if (!clean) return '';
+  if (clean.startsWith('00')) clean = clean.slice(2);
+  // Local Egyptian mobile format like 01090063687 -> 201090063687
+  if (clean.startsWith('0') && clean.length === 11) {
+    clean = `2${clean}`;
+  } else if (clean.startsWith('1') && clean.length === 10) {
+    clean = `20${clean}`;
+  }
+  return clean;
+}
+
 export function buildWhatsAppOrderUrl(
   phone: string,
   message: string
 ): string {
-  const clean = phone.replace(/[^\d]/g, '');
+  const clean = normalizeEgyptWhatsApp(phone);
   return `https://wa.me/${clean}?text=${encodeURIComponent(message)}`;
+}
+
+export function isRealWhatsAppGroupUrl(url?: string): boolean {
+  if (!url) return false;
+  const trimmed = url.trim();
+  // Must have an actual invite code after chat.whatsapp.com/ (not just the empty placeholder!)
+  return /^https?:\/\/chat\.whatsapp\.com\/[A-Za-z0-9_-]{8,}/i.test(trimmed);
 }
 
 export async function openWhatsAppDestination(
@@ -188,24 +208,37 @@ export async function openWhatsAppDestination(
   message: string
 ): Promise<{ mode: 'group' | 'number'; copied: boolean; url: string }> {
   const useGroup =
-    settings.whatsappMode !== 'number' &&
-    Boolean(settings.whatsappGroupUrl && settings.whatsappGroupUrl.trim().startsWith('http'));
+    settings.whatsappMode !== 'number' && isRealWhatsAppGroupUrl(settings.whatsappGroupUrl);
 
   if (useGroup) {
+    const url = settings.whatsappGroupUrl!.trim();
+    // Copy asynchronously without blocking the user gesture popup!
     let copied = false;
     try {
-      await navigator.clipboard.writeText(message);
-      copied = true;
+      if (navigator.clipboard?.writeText) {
+        await Promise.race([
+          navigator.clipboard.writeText(message),
+          new Promise((_, rej) => setTimeout(rej, 250)),
+        ]);
+        copied = true;
+      }
     } catch {
       copied = false;
     }
-    const url = settings.whatsappGroupUrl!.trim();
-    window.open(url, '_blank', 'noopener,noreferrer');
+    const win = window.open(url, '_blank', 'noopener,noreferrer');
+    if (!win) {
+      // Fallback for strict mobile/WhatsApp in-app browsers that block popups
+      window.location.href = url;
+    }
     return { mode: 'group', copied, url };
   }
 
-  const url = buildWhatsAppOrderUrl(settings.whatsappNumber || '201000000000', message);
-  window.open(url, '_blank', 'noopener,noreferrer');
+  // Open wa.me synchronously inside user gesture so WhatsApp Business opens immediately!
+  const url = buildWhatsAppOrderUrl(settings.whatsappNumber || '201090063687', message);
+  const win = window.open(url, '_blank', 'noopener,noreferrer');
+  if (!win) {
+    window.location.href = url;
+  }
   return { mode: 'number', copied: false, url };
 }
 

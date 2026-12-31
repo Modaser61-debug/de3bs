@@ -1,7 +1,7 @@
 import React from 'react';
 import { MessageCircle } from 'lucide-react';
 import { useStore } from '../context/StoreContext';
-import { buildWhatsAppOrderUrl } from '../lib/storage';
+import { buildWhatsAppOrderUrl, isRealWhatsAppGroupUrl } from '../lib/storage';
 
 export const FloatingWhatsApp: React.FC = () => {
   const { data, lang, adminOpen } = useStore();
@@ -9,8 +9,7 @@ export const FloatingWhatsApp: React.FC = () => {
   if (adminOpen) return null;
 
   const isGroup =
-    settings.whatsappMode !== 'number' &&
-    Boolean(settings.whatsappGroupUrl && settings.whatsappGroupUrl.trim().startsWith('http'));
+    settings.whatsappMode !== 'number' && isRealWhatsAppGroupUrl(settings.whatsappGroupUrl);
 
   const url = isGroup
     ? settings.whatsappGroupUrl.trim()

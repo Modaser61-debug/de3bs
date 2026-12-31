@@ -17,6 +17,7 @@ import {
   loadCart,
   loadLang,
   loadStoreData,
+  normalizeEgyptWhatsApp,
   normalizePhoneDigits,
   playNotificationChime,
   saveCart,
@@ -709,7 +710,11 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   const updateSettings = (patch: Partial<StoreSettings>) => {
     setData((prev) => {
-      const merged = { ...prev.settings, ...patch };
+      const normalizedPatch: Partial<StoreSettings> = { ...patch };
+      if (normalizedPatch.whatsappNumber !== undefined) {
+        normalizedPatch.whatsappNumber = normalizeEgyptWhatsApp(normalizedPatch.whatsappNumber);
+      }
+      const merged = { ...prev.settings, ...normalizedPatch };
       const { adminPassword: _a, adminPasswordHash: _b, subscribers: _s, ...publicOnly } = merged;
       supabase
         .rpc('admin_update_settings', {
@@ -782,53 +787,55 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     patch: { status: OrderStatus; trackingCode?: string; trackingNote?: string }
   ) => {
     const now = new Date().toISOString();
-    let nextRow: Order | null = null;
+    const current = data.orders.find((o) => o.id === id);
+    if (!current) return;
+
+    const history = Array.isArray(current.statusHistory)
+      ? [...current.statusHistory]
+      : [{ status: current.status, at: current.createdAt }];
+
+    const nextCode =
+      patch.trackingCode !== undefined ? patch.trackingCode.trim() : current.trackingCode || '';
+    const nextNote =
+      patch.trackingNote !== undefined ? patch.trackingNote.trim() : current.trackingNote || '';
+
+    if (current.status !== patch.status || (nextNote && nextNote !== (current.trackingNote || ''))) {
+      history.unshift({
+        status: patch.status,
+        note: nextNote || undefined,
+        at: now,
+      });
+    }
+
+    const updatedOrder: Order = {
+      ...current,
+      status: patch.status,
+      trackingCode: nextCode,
+      trackingNote: nextNote,
+      statusHistory: history.slice(0, 30),
+      updatedAt: now,
+    };
+
     setData((prev) => ({
       ...prev,
-      orders: prev.orders.map((o) => {
-        if (o.id !== id) return o;
-        const history = Array.isArray(o.statusHistory)
-          ? [...o.statusHistory]
-          : [{ status: o.status, at: o.createdAt }];
-        if (
-          o.status !== patch.status ||
-          (patch.trackingNote && patch.trackingNote !== o.trackingNote)
-        ) {
-          history.unshift({
-            status: patch.status,
-            note: patch.trackingNote?.trim() || undefined,
-            at: now,
-          });
-        }
-        nextRow = {
-          ...o,
-          status: patch.status,
-          trackingCode:
-            patch.trackingCode !== undefined ? patch.trackingCode.trim() : o.trackingCode,
-          trackingNote:
-            patch.trackingNote !== undefined ? patch.trackingNote.trim() : o.trackingNote,
-          statusHistory: history.slice(0, 30),
-          updatedAt: now,
-        };
-        return nextRow;
-      }),
+      orders: prev.orders.map((o) => (o.id === id ? updatedOrder : o)),
     }));
 
-    if (nextRow) {
-      const nr = nextRow as Order;
-      supabase
-        .rpc('admin_update_order_tracking', {
-          p_token: tokenRef.current,
-          p_id: id,
-          p_status: nr.status,
-          p_tracking_code: nr.trackingCode || '',
-          p_tracking_note: nr.trackingNote || '',
-          p_status_history: nr.statusHistory || [],
-        })
-        .then(({ error }) => {
-          if (error) notify(error.message, 'error');
-        });
-    }
+    supabase
+      .rpc('admin_update_order_tracking', {
+        p_token: tokenRef.current,
+        p_id: id,
+        p_status: updatedOrder.status,
+        p_tracking_code: updatedOrder.trackingCode || '',
+        p_tracking_note: updatedOrder.trackingNote || '',
+        p_status_history: updatedOrder.statusHistory || [],
+      })
+      .then(({ error }) => {
+        if (error) {
+          notify(error.message, 'error');
+          loadAdminDashboard(tokenRef.current);
+        }
+      });
   };
 
   const deleteOrder = (id: string) => {
