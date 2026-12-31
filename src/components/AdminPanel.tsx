@@ -2,12 +2,12 @@ import React, { useRef, useState } from 'react';
 import {
   Bell,
   BellRing,
-  CheckCheck,
   Copy,
   DollarSign,
   Download,
   Edit3,
   FolderKanban,
+  KeyRound,
   LayoutDashboard,
   Link2,
   Lock,
@@ -17,13 +17,13 @@ import {
   Palette,
   Plus,
   RotateCcw,
+  Save,
   Search,
   Settings,
   ShoppingBag,
   Trash2,
+  Truck,
   Upload,
-  Volume2,
-  VolumeX,
   X,
 } from 'lucide-react';
 import { useStore } from '../context/StoreContext';
@@ -32,23 +32,24 @@ import {
   exportStoreBackup,
   formatMoney,
   importStoreBackup,
-  playNotificationChime,
   readFileAsCompressedDataUrl,
   saveImageToDB,
 } from '../lib/storage';
-import type { Category, Order, Product, StoreSettings } from '../types';
+import type { Category, Order, OrderStatus, Product, StoreSettings } from '../types';
 import { BrandLogo } from './BrandLogo';
+import { ORDER_STATUS_META } from './OrderTrackingModal';
 import { SmartImage } from './SmartImage';
 import { BulkPriceManager } from './admin/BulkPriceManager';
+import { OffersAlertsAdminTab } from './admin/OffersAlertsAdminTab';
 import { ProductEditorModal } from './admin/ProductEditorModal';
 
 type AdminTab =
   | 'overview'
   | 'notifications'
+  | 'orders'
   | 'products'
   | 'prices'
   | 'categories'
-  | 'orders'
   | 'settings';
 
 export const AdminPanel: React.FC = () => {
@@ -59,6 +60,7 @@ export const AdminPanel: React.FC = () => {
     setAdminOpen,
     adminAuthed,
     loginAdmin,
+    changeAdminPassword,
     logoutAdmin,
     unreadNotifications,
     upsertProduct,
@@ -67,13 +69,8 @@ export const AdminPanel: React.FC = () => {
     upsertCategory,
     deleteCategory,
     updateSettings,
-    updateOrderStatus,
+    updateOrderTracking,
     deleteOrder,
-    toggleExchangeStatus,
-    deleteExchangeRequest,
-    markNotificationRead,
-    markAllNotificationsRead,
-    clearNotifications,
     replaceAllData,
     resetDemoData,
     notify,
@@ -82,13 +79,30 @@ export const AdminPanel: React.FC = () => {
   const isAr = lang === 'ar';
   const [password, setPassword] = useState('');
   const [authError, setAuthError] = useState('');
+  const [authBusy, setAuthBusy] = useState(false);
   const [tab, setTab] = useState<AdminTab>('overview');
   const [prodSearch, setProdSearch] = useState('');
   const [editingProduct, setEditingProduct] = useState<Product | null | undefined>(undefined);
   const [newCatAr, setNewCatAr] = useState('');
   const [newCatEn, setNewCatEn] = useState('');
   const [settingsDraft, setSettingsDraft] = useState<StoreSettings>(data.settings);
+
+  // Quick WhatsApp control state
+  const [quickWaMode, setQuickWaMode] = useState<'group' | 'number'>(data.settings.whatsappMode || 'group');
   const [quickGroupUrl, setQuickGroupUrl] = useState(data.settings.whatsappGroupUrl || '');
+  const [quickWaNumber, setQuickWaNumber] = useState(data.settings.whatsappNumber || '');
+
+  // Change password state
+  const [curPw, setCurPw] = useState('');
+  const [newPw, setNewPw] = useState('');
+  const [confirmPw, setConfirmPw] = useState('');
+  const [pwBusy, setPwBusy] = useState(false);
+
+  // Per-order tracking draft state
+  const [orderDrafts, setOrderDrafts] = useState<
+    Record<string, { status: OrderStatus; trackingCode: string; trackingNote: string }>
+  >({});
+
   const importRef = useRef<HTMLInputElement>(null);
   const logoFileRef = useRef<HTMLInputElement>(null);
   const heroFileRef = useRef<HTMLInputElement>(null);
@@ -100,7 +114,7 @@ export const AdminPanel: React.FC = () => {
     setTab('settings');
   };
 
-  // Auth gate (fully opaque instant dark modal — zero bleed-through)
+  // Secure opaque login gate (NO plaintext default password hint displayed!)
   if (!adminAuthed) {
     return (
       <div
@@ -113,32 +127,43 @@ export const AdminPanel: React.FC = () => {
         >
           <button
             type="button"
-            onClick={() => setAdminOpen(false)}
+            onClick={() => {
+              setAdminOpen(false);
+              if (window.location.hash.toLowerCase().includes('admin')) {
+                window.history.replaceState(null, '', window.location.pathname + window.location.search);
+              }
+            }}
+            aria-label="Close"
             className="absolute end-4 top-4 flex h-8 w-8 items-center justify-center rounded-full border border-white/15 text-[#dce8f7]"
           >
             <X className="h-4 w-4" />
           </button>
 
           <div className="flex justify-center pt-2">
-            <BrandLogo size="md" />
+            <BrandLogo size="md" spinMode="spin-header" />
           </div>
 
           <div className="space-y-1">
             <div className="mx-auto flex h-11 w-11 items-center justify-center rounded-full border border-[#b8c8dc]/40 bg-[#14171c] text-[#dce8f7]">
               <Lock className="h-5 w-5" />
             </div>
-            <h2 className="pt-2 text-lg font-bold">{isAr ? 'لوحة تحكم الأدمن' : 'Admin Dashboard'}</h2>
+            <h2 className="pt-2 text-lg font-bold">
+              {isAr ? 'بوابة الإدارة الخاصة' : 'Restricted Admin Access'}
+            </h2>
             <p className="text-xs text-[#a8a293]">
               {isAr
-                ? 'أدخل كلمة المرور لإدارة المنتجات والأسعار ولينك جروب الواتس والإشعارات'
-                : 'Sign in to manage products, pricing, WhatsApp group, and notifications'}
+                ? 'أدخل كلمة المرور للمتابعة إلى لوحة تحكم De3bs'
+                : 'Enter your administrator password to continue'}
             </p>
           </div>
 
           <form
-            onSubmit={(e) => {
+            onSubmit={async (e) => {
               e.preventDefault();
-              if (loginAdmin(password)) {
+              setAuthBusy(true);
+              const ok = await loginAdmin(password);
+              setAuthBusy(false);
+              if (ok) {
                 setAuthError('');
                 setPassword('');
               } else {
@@ -149,6 +174,8 @@ export const AdminPanel: React.FC = () => {
           >
             <input
               type="password"
+              required
+              autoComplete="current-password"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               placeholder={isAr ? 'كلمة المرور' : 'Password'}
@@ -157,15 +184,18 @@ export const AdminPanel: React.FC = () => {
             {authError && <p className="text-xs text-red-400">{authError}</p>}
             <button
               type="submit"
-              className="w-full rounded-full bg-gradient-to-b from-[#eaf2fc] via-[#b8c8dc] to-[#7f92aa] py-3 text-xs font-extrabold tracking-wider uppercase text-[#090d14] transition hover:brightness-110"
+              disabled={authBusy}
+              className="w-full rounded-full bg-gradient-to-b from-[#eaf2fc] via-[#b8c8dc] to-[#7f92aa] py-3 text-xs font-extrabold tracking-wider uppercase text-[#090d14] transition hover:brightness-110 disabled:opacity-60"
             >
-              {isAr ? 'دخول للوحة الأدمن' : 'Sign In'}
+              {authBusy
+                ? isAr
+                  ? 'جاري التحقق...'
+                  : 'Verifying...'
+                : isAr
+                  ? 'دخول آمن'
+                  : 'Sign In'}
             </button>
           </form>
-
-          <p className="rounded-lg border border-[#b8c8dc]/20 bg-[#101318] px-3 py-2 font-mono text-[11px] text-[#dce8f7]/85">
-            {isAr ? 'كلمة المرور الافتراضية:' : 'Default password:'} <strong>de3bs2026</strong>
-          </p>
         </div>
       </div>
     );
@@ -181,6 +211,13 @@ export const AdminPanel: React.FC = () => {
     return [p.nameAr, p.nameEn, p.sku].join(' ').toLowerCase().includes(q);
   });
 
+  const getOrderDraft = (ord: Order) =>
+    orderDrafts[ord.id] || {
+      status: ord.status,
+      trackingCode: ord.trackingCode || '',
+      trackingNote: ord.trackingNote || '',
+    };
+
   const tabs: Array<{
     id: AdminTab;
     labelAr: string;
@@ -191,33 +228,44 @@ export const AdminPanel: React.FC = () => {
     { id: 'overview', labelAr: 'نظرة عامة', labelEn: 'Overview', icon: LayoutDashboard },
     {
       id: 'notifications',
-      labelAr: 'الإشعارات',
-      labelEn: 'Notifications',
+      labelAr: 'عروض وإشعارات',
+      labelEn: 'Offers & Alerts',
       icon: Bell,
       badge: unreadNotifications,
     },
-    { id: 'orders', labelAr: 'الطلبات', labelEn: 'Orders', icon: ShoppingBag, badge: pendingOrders },
+    { id: 'orders', labelAr: 'الطلبات والتتبع', labelEn: 'Orders & Tracking', icon: ShoppingBag, badge: pendingOrders },
     { id: 'products', labelAr: 'المنتجات', labelEn: 'Products', icon: Package },
     { id: 'prices', labelAr: 'تسعير سريع', labelEn: 'Bulk Prices', icon: DollarSign },
     { id: 'categories', labelAr: 'الأقسام', labelEn: 'Categories', icon: FolderKanban },
-    { id: 'settings', labelAr: 'الإعدادات', labelEn: 'Settings', icon: Settings },
+    { id: 'settings', labelAr: 'الأمان والإعدادات', labelEn: 'Security & Settings', icon: Settings },
   ];
 
-  const handleEnableDesktopAlerts = async () => {
-    if (typeof Notification === 'undefined') {
-      notify(isAr ? 'المتصفح لا يدعم إشعارات سطح المكتب' : 'Browser notifications unavailable', 'error');
+  const handlePasswordChange = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (newPw !== confirmPw) {
+      notify(isAr ? 'كلمة المرور الجديدة وتأكيدها غير متطابقين' : 'Passwords do not match', 'error');
       return;
     }
-    const perm = await Notification.requestPermission();
-    if (perm === 'granted') {
-      updateSettings({ desktopNotifications: true });
-      new Notification('De3bs Admin', {
-        body: isAr ? 'تم تفعيل الإشعارات الفورية بنجاح!' : 'Live notifications enabled!',
-      });
-      notify(isAr ? 'تم تفعيل إشعارات المتصفح!' : 'Push alerts enabled!', 'success');
-    } else {
-      notify(isAr ? 'تم رفض إذن الإشعارات من المتصفح' : 'Notification permission denied', 'error');
+    setPwBusy(true);
+    const res = await changeAdminPassword(curPw, newPw);
+    setPwBusy(false);
+    if (!res.ok) {
+      notify(
+        res.reason === 'wrong'
+          ? isAr
+            ? 'كلمة المرور الحالية غير صحيحة'
+            : 'Current password is incorrect'
+          : isAr
+            ? 'كلمة المرور الجديدة يجب أن تكون 6 أحرف على الأقل'
+            : 'Password must be at least 6 characters',
+        'error'
+      );
+      return;
     }
+    setCurPw('');
+    setNewPw('');
+    setConfirmPw('');
+    notify(isAr ? 'تم تغيير كلمة المرور وتشفيرها بنجاح!' : 'Password changed & hashed!', 'success');
   };
 
   const handleExport = async () => {
@@ -239,7 +287,9 @@ export const AdminPanel: React.FC = () => {
       const restored = await importStoreBackup(txt);
       replaceAllData(restored);
       setSettingsDraft(restored.settings);
+      setQuickWaMode(restored.settings.whatsappMode || 'group');
       setQuickGroupUrl(restored.settings.whatsappGroupUrl || '');
+      setQuickWaNumber(restored.settings.whatsappNumber || '');
       notify(isAr ? 'تم استعادة النسخة الاحتياطية بنجاح!' : 'Backup restored!', 'success');
     } catch {
       notify(isAr ? 'ملف النسخة الاحتياطية غير صالح' : 'Invalid backup file', 'error');
@@ -255,12 +305,11 @@ export const AdminPanel: React.FC = () => {
     notify(isAr ? 'تم تحديث الصورة' : 'Image updated', 'success');
   };
 
-  const statusLabels: Record<Order['status'], { ar: string; en: string; cls: string }> = {
-    pending: { ar: 'قيد الانتظار', en: 'Pending', cls: 'bg-yellow-500/20 text-yellow-300' },
-    confirmed: { ar: 'مؤكد', en: 'Confirmed', cls: 'bg-blue-500/20 text-blue-300' },
-    shipped: { ar: 'تم الشحن', en: 'Shipped', cls: 'bg-purple-500/20 text-purple-300' },
-    delivered: { ar: 'تم التسليم', en: 'Delivered', cls: 'bg-emerald-500/20 text-emerald-300' },
-    cancelled: { ar: 'ملغي', en: 'Cancelled', cls: 'bg-red-500/20 text-red-300' },
+  const closeAdmin = () => {
+    setAdminOpen(false);
+    if (window.location.hash.toLowerCase().includes('admin')) {
+      window.history.replaceState(null, '', window.location.pathname + window.location.search);
+    }
   };
 
   return (
@@ -268,18 +317,17 @@ export const AdminPanel: React.FC = () => {
       {/* Top Bar */}
       <header className="flex flex-wrap items-center justify-between gap-3 border-b border-[#b8c8dc]/25 bg-[#0b0b0c] px-4 py-3 sm:px-6">
         <div className="flex items-center gap-3">
-          <BrandLogo size="sm" animated={true} />
+          <BrandLogo size="sm" spinMode="spin-header" />
           <span className="rounded-full border border-[#b8c8dc]/40 bg-[#14171c] px-2.5 py-0.5 font-mono text-[10px] font-bold uppercase tracking-widest text-[#dce8f7]">
             ADMIN
           </span>
         </div>
 
         <div className="flex items-center gap-2">
-          {/* Live Notifications Bell */}
           <button
             type="button"
             onClick={() => setTab('notifications')}
-            title={isAr ? 'الإشعارات' : 'Notifications'}
+            title={isAr ? 'العروض والإشعارات' : 'Offers & Alerts'}
             className="relative flex h-9 w-9 items-center justify-center rounded-full border border-white/15 text-[#dce8f7] transition hover:border-[#d4af37]"
           >
             {unreadNotifications > 0 ? (
@@ -314,7 +362,7 @@ export const AdminPanel: React.FC = () => {
 
           <button
             type="button"
-            onClick={() => setAdminOpen(false)}
+            onClick={closeAdmin}
             className="inline-flex items-center gap-1.5 rounded-full border border-[#d4af37]/40 px-3.5 py-2 text-xs font-semibold text-[#e5c35b] hover:bg-[#d4af37]/15"
           >
             <X className="h-3.5 w-3.5" />
@@ -325,8 +373,7 @@ export const AdminPanel: React.FC = () => {
 
       {/* Main layout */}
       <div className="flex flex-1 flex-col overflow-hidden md:flex-row">
-        {/* Sidebar / Mobile tabs */}
-        <aside className="flex shrink-0 gap-1 overflow-x-auto border-b border-white/10 bg-[#0a0a0b] p-2 md:w-56 md:flex-col md:border-b-0 md:border-e md:p-3 no-scrollbar">
+        <aside className="flex shrink-0 gap-1 overflow-x-auto border-b border-white/10 bg-[#0a0a0b] p-2 md:w-60 md:flex-col md:border-b-0 md:border-e md:p-3 no-scrollbar">
           {tabs.map(({ id, labelAr, labelEn, icon: Icon, badge }) => {
             const active = tab === id;
             return (
@@ -356,7 +403,6 @@ export const AdminPanel: React.FC = () => {
           })}
         </aside>
 
-        {/* Scrollable Content */}
         <main className="flex-1 overflow-y-auto p-4 sm:p-6">
           <div className="mx-auto max-w-5xl space-y-6">
             {/* OVERVIEW */}
@@ -366,7 +412,7 @@ export const AdminPanel: React.FC = () => {
                   {[
                     { label: isAr ? 'إجمالي المنتجات' : 'Total Products', val: data.products.length },
                     { label: isAr ? 'إشعارات غير مقروءة' : 'Unread Alerts', val: unreadNotifications },
-                    { label: isAr ? 'بدون سعر حالياً' : 'Unpriced Items', val: unpricedCount },
+                    { label: isAr ? 'العروض النشطة' : 'Active Offers', val: data.offers.filter((o) => o.active).length },
                     { label: isAr ? 'الطلبات الواردة' : 'Total Orders', val: data.orders.length },
                   ].map((kpi, i) => (
                     <div
@@ -379,75 +425,98 @@ export const AdminPanel: React.FC = () => {
                   ))}
                 </div>
 
-                {/* Quick WhatsApp Group Link Control Card */}
-                <div className="rounded-2xl border border-[#25d366]/35 bg-[#0e1511] p-5 space-y-3">
+                {/* Quick WhatsApp Mode Control: Group Link OR Direct Number */}
+                <div className="rounded-2xl border border-[#25d366]/35 bg-[#0e1511] p-5 space-y-4">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex items-center gap-2 text-[#4be384]">
                       <Link2 className="h-4 w-4" />
                       <h3 className="text-sm font-bold">
-                        {isAr ? 'لينك جروب الواتساب (التواصل وتأكيد الحجز)' : 'WhatsApp Group Invite Link'}
+                        {isAr ? 'التحكم في التواصل (جروب واتساب أو رقم مباشر)' : 'WhatsApp Contact Control'}
                       </h3>
                     </div>
                     <span className="rounded-full bg-[#25d366]/20 px-2.5 py-0.5 text-[10px] font-bold text-[#4be384]">
-                      {data.settings.whatsappMode === 'number'
+                      {quickWaMode === 'number'
                         ? isAr
-                          ? 'الوضع: رقم مباشر'
-                          : 'Mode: Direct Number'
+                          ? 'النشط: رقم مباشر'
+                          : 'Active: Direct Number'
                         : isAr
-                          ? 'الوضع: جروب واتساب'
-                          : 'Mode: WhatsApp Group'}
+                          ? 'النشط: جروب واتساب'
+                          : 'Active: Group Link'}
                     </span>
                   </div>
-                  <p className="text-xs text-[#b8cabd]">
-                    {isAr
-                      ? 'حط رابط جروب الواتساب هنا. أي عميل يعمل طلب أو استبدال، رسالته بتتنسخ تلقائي ويتحول للجروب عشان يبعتلك وتأكد الحجز، وبيوصلك إشعار فوري هنا!'
-                      : 'Paste your WhatsApp Group invite link. Orders notify you live here and auto-copy for the customer to paste into the group.'}
-                  </p>
-                  <div className="flex flex-wrap gap-2">
+
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setQuickWaMode('group')}
+                      className={`rounded-xl border py-2.5 text-xs font-bold transition ${
+                        quickWaMode === 'group'
+                          ? 'border-[#25d366] bg-[#25d366] text-[#050505]'
+                          : 'border-white/15 bg-[#090d0a] text-[#d6d1c4]'
+                      }`}
+                    >
+                      {isAr ? 'جروب واتساب' : 'WhatsApp Group'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setQuickWaMode('number')}
+                      className={`rounded-xl border py-2.5 text-xs font-bold transition ${
+                        quickWaMode === 'number'
+                          ? 'border-[#25d366] bg-[#25d366] text-[#050505]'
+                          : 'border-white/15 bg-[#090d0a] text-[#d6d1c4]'
+                      }`}
+                    >
+                      {isAr ? 'رقم واتساب مباشر' : 'Direct Number'}
+                    </button>
+                  </div>
+
+                  {quickWaMode === 'group' ? (
                     <input
                       value={quickGroupUrl}
                       dir="ltr"
                       onChange={(e) => setQuickGroupUrl(e.target.value)}
                       placeholder="https://chat.whatsapp.com/XXXXXXXXXXXX"
-                      className="flex-1 min-w-[240px] rounded-xl border border-[#25d366]/35 bg-[#090d0a] px-3.5 py-2.5 font-mono text-xs text-white focus:border-[#25d366] focus:outline-none"
+                      className="w-full rounded-xl border border-[#25d366]/35 bg-[#090d0a] px-3.5 py-2.5 font-mono text-xs text-white focus:border-[#25d366] focus:outline-none"
                     />
-                    <button
-                      type="button"
-                      onClick={() => {
-                        updateSettings({
-                          whatsappMode: 'group',
-                          whatsappGroupUrl: quickGroupUrl.trim(),
-                        });
-                        notify(
-                          isAr ? 'تم حفظ رابط جروب الواتساب وتفعيله!' : 'WhatsApp group link saved!',
-                          'success'
-                        );
-                      }}
-                      className="rounded-full bg-[#25d366] px-5 py-2.5 text-xs font-bold text-[#050505] hover:brightness-105"
-                    >
-                      {isAr ? 'حفظ الرابط وتفعيله' : 'Save Group Link'}
-                    </button>
-                  </div>
+                  ) : (
+                    <input
+                      value={quickWaNumber}
+                      dir="ltr"
+                      onChange={(e) => setQuickWaNumber(e.target.value)}
+                      placeholder="2010XXXXXXXX"
+                      className="w-full rounded-xl border border-[#25d366]/35 bg-[#090d0a] px-3.5 py-2.5 font-mono text-xs text-white focus:border-[#25d366] focus:outline-none"
+                    />
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      updateSettings({
+                        whatsappMode: quickWaMode,
+                        whatsappGroupUrl: quickGroupUrl.trim(),
+                        whatsappNumber: quickWaNumber.trim(),
+                      });
+                      notify(
+                        isAr ? 'تم حفظ وتفعيل طريقة التواصل بنجاح!' : 'WhatsApp settings saved!',
+                        'success'
+                      );
+                    }}
+                    className="rounded-full bg-[#25d366] px-6 py-2.5 text-xs font-bold text-[#050505] hover:brightness-105"
+                  >
+                    {isAr ? 'حفظ وتفعيل' : 'Save & Activate'}
+                  </button>
                 </div>
 
-                {/* Quick Pricing Action Card */}
+                {/* Quick Actions */}
                 <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-[#d4af37]/40 bg-gradient-to-l from-[#1a1609] to-[#0f0f11] p-5">
                   <div className="space-y-1">
                     <h3 className="text-base font-bold text-[#f5dc82]">
-                      {isAr
-                        ? 'جاهز لإضافة الأسعار أو صور جديدة؟'
-                        : 'Ready to set prices or upload more photos?'}
+                      {isAr ? 'تحكم كامل بالمتجر والأسعار والشحن' : 'Full Storefront & Shipping Control'}
                     </h3>
                     <p className="text-xs text-[#c7c1b2]">
                       {isAr
-                        ? `الوضع الحالي: ${
-                            data.settings.priceMode === 'hidden'
-                              ? 'الأسعار مخفية (قريباً)'
-                              : data.settings.priceMode === 'on_request'
-                                ? 'السعر عند الطلب'
-                                : 'الأسعار ظاهرة للعملاء'
-                          } — (${pricedCount} مسعر / ${unpricedCount} بدون سعر)`
-                        : `Current price mode: ${data.settings.priceMode}`}
+                        ? `الأسعار الحالية: (${pricedCount} مسعر / ${unpricedCount} بدون سعر) • لوحة الأدمن مخفية تماماً عن الزوار.`
+                        : `Pricing: ${pricedCount} priced / ${unpricedCount} unpriced • Admin is hidden from public.`}
                     </p>
                   </div>
                   <div className="flex flex-wrap gap-2">
@@ -457,20 +526,20 @@ export const AdminPanel: React.FC = () => {
                       className="inline-flex items-center gap-1.5 rounded-full bg-[#d4af37] px-5 py-2.5 text-xs font-bold text-[#050505]"
                     >
                       <DollarSign className="h-4 w-4" />
-                      <span>{isAr ? 'فتح جدول التسعير' : 'Bulk Price Manager'}</span>
+                      <span>{isAr ? 'جدول التسعير' : 'Bulk Prices'}</span>
                     </button>
                     <button
                       type="button"
-                      onClick={() => setTab('notifications')}
+                      onClick={() => setTab('orders')}
                       className="inline-flex items-center gap-1.5 rounded-full border border-[#b8c8dc]/50 px-5 py-2.5 text-xs font-semibold text-[#dce8f7]"
                     >
-                      <Bell className="h-4 w-4" />
-                      <span>{isAr ? 'مركز الإشعارات' : 'Notifications'}</span>
+                      <Truck className="h-4 w-4" />
+                      <span>{isAr ? 'إدارة وتتبع الطلبات' : 'Order Tracking'}</span>
                     </button>
                   </div>
                 </div>
 
-                {/* Live Theme Switcher */}
+                {/* Theme Switcher */}
                 <div className="rounded-2xl border border-white/10 bg-[#111113] p-5 space-y-3">
                   <div className="flex items-center gap-2 text-[#e5c35b]">
                     <Palette className="h-4 w-4" />
@@ -525,198 +594,185 @@ export const AdminPanel: React.FC = () => {
               </>
             )}
 
-            {/* NOTIFICATIONS CENTER */}
-            {tab === 'notifications' && (
-              <div className="space-y-5">
-                {/* Alert Controls */}
-                <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#b8c8dc]/25 bg-[#111113] p-5">
-                  <div className="space-y-1">
-                    <h3 className="text-sm font-bold text-white">
-                      {isAr ? 'إعدادات التنبيهات الفورية' : 'Live Alert Controls'}
-                    </h3>
-                    <p className="text-xs text-[#a8a293]">
-                      {isAr
-                        ? 'أي طلب حجز أو استبدال أو مشترك جديد يوصلك هنا فوراً مع صوت تنبيه وإشعار للمتصفح.'
-                        : 'Every new order, exchange request, or subscriber alerts you live here.'}
-                    </p>
+            {/* OFFERS & NOTIFICATIONS TAB */}
+            {tab === 'notifications' && <OffersAlertsAdminTab />}
+
+            {/* ORDERS & LIVE TRACKING CONTROL */}
+            {tab === 'orders' && (
+              <div className="space-y-4">
+                {data.orders.length === 0 ? (
+                  <div className="rounded-2xl border border-white/10 bg-[#111113] py-16 text-center text-sm text-[#a8a293]">
+                    {isAr
+                      ? 'لا توجد طلبات مسجلة حتى الآن. بمجرد ما عميل يطلب، يمكنك هنا تغيير حالته (تم التأكيد / تغليف / تم الشحن / في الطريق / تم التسليم) وكتابة رقم بوليصة الشحن ورسالة للعميل.'
+                      : 'No orders yet. Once a customer orders, manage live tracking status, courier code, and customer notes right here.'}
                   </div>
-                  <div className="flex flex-wrap gap-2">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const next = !data.settings.soundNotifications;
-                        updateSettings({ soundNotifications: next });
-                        if (next) playNotificationChime();
-                      }}
-                      className={`inline-flex items-center gap-1.5 rounded-full border px-3.5 py-2 text-xs font-semibold ${
-                        data.settings.soundNotifications
-                          ? 'border-[#d4af37] bg-[#d4af37]/20 text-[#f5dc82]'
-                          : 'border-white/15 text-[#a8a293]'
-                      }`}
-                    >
-                      {data.settings.soundNotifications ? (
-                        <Volume2 className="h-3.5 w-3.5" />
-                      ) : (
-                        <VolumeX className="h-3.5 w-3.5" />
-                      )}
-                      <span>{isAr ? 'صوت التنبيه' : 'Sound'}</span>
-                    </button>
+                ) : (
+                  data.orders.map((ord) => {
+                    const draft = getOrderDraft(ord);
+                    const meta = ORDER_STATUS_META[ord.status] || ORDER_STATUS_META.pending;
 
-                    <button
-                      type="button"
-                      onClick={handleEnableDesktopAlerts}
-                      className={`inline-flex items-center gap-1.5 rounded-full border px-3.5 py-2 text-xs font-semibold ${
-                        data.settings.desktopNotifications
-                          ? 'border-[#25d366] bg-[#25d366]/20 text-[#4be384]'
-                          : 'border-[#b8c8dc]/40 text-[#dce8f7]'
-                      }`}
-                    >
-                      <BellRing className="h-3.5 w-3.5" />
-                      <span>
-                        {data.settings.desktopNotifications
-                          ? isAr
-                            ? 'إشعارات المتصفح مفعّلة'
-                            : 'Browser Push On'
-                          : isAr
-                            ? 'تفعيل إشعارات المتصفح'
-                            : 'Enable Browser Push'}
-                      </span>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => {
-                        playNotificationChime();
-                        notify(isAr ? 'صوت الإشعار يعمل بنجاح 🔔' : 'Chime test OK 🔔', 'gold');
-                      }}
-                      className="rounded-full border border-white/15 px-3.5 py-2 text-xs font-semibold text-[#d6d1c4] hover:border-white/40"
-                    >
-                      {isAr ? 'تجربة الصوت' : 'Test Sound'}
-                    </button>
-                  </div>
-                </div>
-
-                {/* Notifications List */}
-                <div className="space-y-3">
-                  <div className="flex items-center justify-between">
-                    <h4 className="text-xs font-bold uppercase tracking-wider text-[#e5c35b]">
-                      {isAr
-                        ? `سجل الإشعارات (${data.notifications.length})`
-                        : `Activity Feed (${data.notifications.length})`}
-                    </h4>
-                    <div className="flex gap-2">
-                      {unreadNotifications > 0 && (
-                        <button
-                          type="button"
-                          onClick={markAllNotificationsRead}
-                          className="inline-flex items-center gap-1 text-xs font-semibold text-[#dce8f7] hover:underline"
-                        >
-                          <CheckCheck className="h-3.5 w-3.5" />
-                          {isAr ? 'تحديد الكل كمقروء' : 'Mark all read'}
-                        </button>
-                      )}
-                      {data.notifications.length > 0 && (
-                        <button
-                          type="button"
-                          onClick={clearNotifications}
-                          className="text-xs text-red-400 hover:underline"
-                        >
-                          {isAr ? 'مسح السجل' : 'Clear'}
-                        </button>
-                      )}
-                    </div>
-                  </div>
-
-                  {data.notifications.length === 0 ? (
-                    <div className="rounded-2xl border border-white/10 bg-[#111113] py-14 text-center text-xs text-[#a8a293]">
-                      {isAr
-                        ? 'لا توجد إشعارات جديدة حالياً. بمجرد ما عميل يعمل طلب أو استبدال أو اشتراك هيظهر هنا فوراً!'
-                        : 'No notifications yet. New orders, exchanges, and subscribers appear here live.'}
-                    </div>
-                  ) : (
-                    data.notifications.map((n) => (
+                    return (
                       <div
-                        key={n.id}
-                        onClick={() => {
-                          markNotificationRead(n.id);
-                          if (n.type === 'order') setTab('orders');
-                        }}
-                        className={`flex cursor-pointer items-start justify-between gap-3 rounded-xl border p-4 transition ${
-                          n.read
-                            ? 'border-white/10 bg-[#0d0d0f] opacity-75'
-                            : 'border-[#f7d825]/50 bg-[#18160d]'
-                        }`}
+                        key={ord.id}
+                        className="rounded-2xl border border-white/10 bg-[#111113] p-4 sm:p-5 space-y-4"
                       >
-                        <div className="space-y-1">
-                          <div className="flex items-center gap-2">
-                            {!n.read && <span className="h-2 w-2 rounded-full bg-[#f7d825]" />}
-                            <p className="text-xs sm:text-sm font-bold text-white">
-                              {isAr ? n.titleAr : n.titleEn}
+                        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 pb-3">
+                          <div>
+                            <p className="font-mono text-sm font-bold text-[#e5c35b]">
+                              #{ord.orderNumber}
+                            </p>
+                            <p className="text-[11px] text-[#a8a293]">
+                              {new Date(ord.createdAt).toLocaleString(isAr ? 'ar-EG' : 'en-US')}
                             </p>
                           </div>
-                          <p className="text-xs text-[#c7c1b2]">
-                            {isAr ? n.bodyAr : n.bodyEn}
-                          </p>
-                          <p className="font-mono text-[10px] text-[#a8a293]">
-                            {new Date(n.createdAt).toLocaleString(isAr ? 'ar-EG' : 'en-US')}
-                          </p>
+                          <div className="flex items-center gap-2">
+                            <span className={`rounded-full border px-3 py-1 text-[11px] font-bold ${meta.cls}`}>
+                              {isAr ? meta.ar : meta.en}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => deleteOrder(ord.id)}
+                              className="rounded-lg border border-white/10 p-1.5 text-[#a8a293] hover:text-red-400"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          </div>
                         </div>
-                        <span className="shrink-0 rounded-full border border-white/15 px-2.5 py-0.5 text-[10px] uppercase text-[#e5c35b]">
-                          {n.type}
-                        </span>
-                      </div>
-                    ))
-                  )}
-                </div>
 
-                {/* Exchange Requests */}
-                {data.exchangeRequests.length > 0 && (
-                  <div className="space-y-3 pt-2">
-                    <h4 className="text-xs font-bold uppercase tracking-wider text-[#dce8f7]">
-                      {isAr
-                        ? `طلبات الاستبدال (${data.exchangeRequests.length})`
-                        : `Exchange Requests (${data.exchangeRequests.length})`}
-                    </h4>
-                    {data.exchangeRequests.map((req) => (
-                      <div
-                        key={req.id}
-                        className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-white/10 bg-[#111113] p-4 text-xs"
-                      >
-                        <div className="space-y-1">
-                          <p className="font-mono font-bold text-[#e5c35b]">
-                            #{req.orderNumber} — {req.phone}
-                          </p>
-                          <p className="text-[#d6d1c4]">{req.reason}</p>
+                        <div className="grid grid-cols-1 gap-3 text-xs sm:grid-cols-2">
+                          <div className="space-y-1 text-[#d6d1c4]">
+                            <p>
+                              <strong className="text-[#a8a293]">{isAr ? 'العميل:' : 'Name:'}</strong>{' '}
+                              {ord.customerName}
+                            </p>
+                            <p>
+                              <strong className="text-[#a8a293]">{isAr ? 'الموبايل:' : 'Phone:'}</strong>{' '}
+                              <span className="font-mono">{ord.phone}</span>
+                            </p>
+                            <p>
+                              <strong className="text-[#a8a293]">{isAr ? 'العنوان:' : 'Address:'}</strong>{' '}
+                              {ord.governorate} — {ord.address}
+                            </p>
+                            {ord.notes && (
+                              <p>
+                                <strong className="text-[#a8a293]">{isAr ? 'ملاحظات العميل:' : 'Notes:'}</strong>{' '}
+                                {ord.notes}
+                              </p>
+                            )}
+                          </div>
+                          <div className="space-y-1.5 rounded-xl bg-[#0a0a0b] p-3">
+                            {ord.items.map((it, idx) => (
+                              <p key={idx} className="flex justify-between gap-2 text-[11px]">
+                                <span>
+                                  {isAr ? it.nameAr : it.nameEn} ({it.size}) ×{it.quantity}
+                                </span>
+                                <span className="font-mono text-[#e5c35b]">
+                                  {it.unitPrice !== null
+                                    ? formatMoney(it.unitPrice * it.quantity, data.settings.currency)
+                                    : isAr
+                                      ? 'عند التأكيد'
+                                      : 'TBD'}
+                                </span>
+                              </p>
+                            ))}
+                          </div>
                         </div>
-                        <div className="flex items-center gap-2">
-                          <button
-                            type="button"
-                            onClick={() => toggleExchangeStatus(req.id)}
-                            className={`rounded-full px-3 py-1 text-[10px] font-bold ${
-                              req.status === 'done'
-                                ? 'bg-emerald-500/20 text-emerald-300'
-                                : 'bg-yellow-500/20 text-yellow-300'
-                            }`}
-                          >
-                            {req.status === 'done'
-                              ? isAr
-                                ? 'تمت المتابعة'
-                                : 'Done'
-                              : isAr
-                                ? 'جديد'
-                                : 'New'}
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => deleteExchangeRequest(req.id)}
-                            className="rounded-lg border border-white/10 p-1.5 text-[#a8a293] hover:text-red-400"
-                          >
-                            <Trash2 className="h-3.5 w-3.5" />
-                          </button>
+
+                        {/* Live Tracking Control Box */}
+                        <div className="rounded-xl border border-[#b8c8dc]/20 bg-[#0b0d11] p-3.5 space-y-3">
+                          <p className="flex items-center gap-1.5 text-[11px] font-bold text-[#dce8f7]">
+                            <Truck className="h-3.5 w-3.5 text-[#e5c35b]" />
+                            {isAr
+                              ? 'تحديث حالة الشحن والتتبع (تظهر فوراً للعميل عند البحث برقم الطلب)'
+                              : 'Update Live Order Tracking'}
+                          </p>
+                          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                            <select
+                              value={draft.status}
+                              onChange={(e) =>
+                                setOrderDrafts((prev) => ({
+                                  ...prev,
+                                  [ord.id]: { ...draft, status: e.target.value as OrderStatus },
+                                }))
+                              }
+                              className="rounded-lg border border-white/15 bg-[#07080a] px-3 py-2 text-xs text-white focus:border-[#d4af37] focus:outline-none"
+                            >
+                              {(Object.keys(ORDER_STATUS_META) as OrderStatus[]).map((st) => (
+                                <option key={st} value={st}>
+                                  {isAr ? ORDER_STATUS_META[st].ar : ORDER_STATUS_META[st].en}
+                                </option>
+                              ))}
+                            </select>
+
+                            <input
+                              value={draft.trackingCode}
+                              dir="ltr"
+                              onChange={(e) =>
+                                setOrderDrafts((prev) => ({
+                                  ...prev,
+                                  [ord.id]: { ...draft, trackingCode: e.target.value },
+                                }))
+                              }
+                              placeholder={isAr ? 'رقم بوليصة الشحن (اختياري)' : 'Courier tracking code'}
+                              className="rounded-lg border border-white/15 bg-[#07080a] px-3 py-2 font-mono text-xs text-white focus:border-[#d4af37] focus:outline-none"
+                            />
+                          </div>
+
+                          <input
+                            value={draft.trackingNote}
+                            onChange={(e) =>
+                              setOrderDrafts((prev) => ({
+                                ...prev,
+                                [ord.id]: { ...draft, trackingNote: e.target.value },
+                              }))
+                            }
+                            placeholder={
+                              isAr
+                                ? 'تعليق / رسالة للعميل (مثال: تم الشحن وهيوصلك بكرة الساعة 3)'
+                                : 'Custom message visible to the customer...'
+                            }
+                            className="w-full rounded-lg border border-white/15 bg-[#07080a] px-3 py-2 text-xs text-white focus:border-[#d4af37] focus:outline-none"
+                          />
+
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                updateOrderTracking(ord.id, draft);
+                                notify(
+                                  isAr
+                                    ? `تم تحديث حالة الطلب #${ord.orderNumber}!`
+                                    : `Tracking updated for #${ord.orderNumber}!`,
+                                  'success'
+                                );
+                              }}
+                              className="inline-flex items-center gap-1.5 rounded-full bg-[#d4af37] px-5 py-2 text-xs font-bold text-[#050505] hover:bg-[#f7d825]"
+                            >
+                              <Save className="h-3.5 w-3.5" />
+                              <span>{isAr ? 'حفظ التحديث للعميل' : 'Save Tracking'}</span>
+                            </button>
+
+                            <a
+                              href={buildWhatsAppOrderUrl(
+                                ord.phone.startsWith('2') ? ord.phone : `2${ord.phone}`,
+                                isAr
+                                  ? `أهلاً ${ord.customerName}، تحديث طلبك #${ord.orderNumber} من ${data.settings.brandName}:\nالحالة: ${ORDER_STATUS_META[draft.status].ar}${
+                                      draft.trackingCode ? `\nرقم البوليصة: ${draft.trackingCode}` : ''
+                                    }${draft.trackingNote ? `\nملاحظة: ${draft.trackingNote}` : ''}`
+                                  : `Hi ${ord.customerName}, update for your ${data.settings.brandName} order #${ord.orderNumber}: ${ORDER_STATUS_META[draft.status].en}`
+                              )}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center gap-1.5 rounded-full bg-[#25d366] px-4 py-2 text-xs font-bold text-[#050505]"
+                            >
+                              <MessageCircle className="h-3.5 w-3.5" />
+                              {isAr ? 'إرسال الحالة واتساب' : 'Send Update'}
+                            </a>
+                          </div>
                         </div>
                       </div>
-                    ))}
-                  </div>
+                    );
+                  })
                 )}
               </div>
             )}
@@ -923,130 +979,71 @@ export const AdminPanel: React.FC = () => {
               </div>
             )}
 
-            {/* ORDERS */}
-            {tab === 'orders' && (
-              <div className="space-y-4">
-                {data.orders.length === 0 ? (
-                  <div className="rounded-2xl border border-white/10 bg-[#111113] py-16 text-center text-sm text-[#a8a293]">
-                    {isAr
-                      ? 'لا توجد طلبات مسجلة حتى الآن. أي طلب من السلة سيظهر هنا فوراً مع إشعار!'
-                      : 'No orders yet. Customer orders will appear here live with alerts.'}
-                  </div>
-                ) : (
-                  data.orders.map((ord) => (
-                    <div
-                      key={ord.id}
-                      className="rounded-2xl border border-white/10 bg-[#111113] p-4 space-y-3"
-                    >
-                      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 pb-3">
-                        <div>
-                          <p className="font-mono text-sm font-bold text-[#e5c35b]">
-                            #{ord.orderNumber}
-                          </p>
-                          <p className="text-[11px] text-[#a8a293]">
-                            {new Date(ord.createdAt).toLocaleString(isAr ? 'ar-EG' : 'en-US')}
-                          </p>
-                        </div>
-                        <div className="flex items-center gap-2">
-                          <select
-                            value={ord.status}
-                            onChange={(e) =>
-                              updateOrderStatus(ord.id, e.target.value as Order['status'])
-                            }
-                            className={`rounded-full border border-white/15 px-3 py-1 text-xs font-bold focus:outline-none ${statusLabels[ord.status].cls}`}
-                          >
-                            {(Object.keys(statusLabels) as Order['status'][]).map((st) => (
-                              <option key={st} value={st} className="bg-[#0b0b0c] text-white">
-                                {isAr ? statusLabels[st].ar : statusLabels[st].en}
-                              </option>
-                            ))}
-                          </select>
-                          <button
-                            type="button"
-                            onClick={() => deleteOrder(ord.id)}
-                            className="rounded-lg border border-white/10 p-1.5 text-[#a8a293] hover:text-red-400"
-                          >
-                            <Trash2 className="h-3.5 w-3.5" />
-                          </button>
-                        </div>
-                      </div>
-
-                      <div className="grid grid-cols-1 gap-3 text-xs sm:grid-cols-2">
-                        <div className="space-y-1 text-[#d6d1c4]">
-                          <p>
-                            <strong className="text-[#a8a293]">{isAr ? 'العميل:' : 'Name:'}</strong>{' '}
-                            {ord.customerName}
-                          </p>
-                          <p>
-                            <strong className="text-[#a8a293]">{isAr ? 'الموبايل:' : 'Phone:'}</strong>{' '}
-                            <span className="font-mono">{ord.phone}</span>
-                          </p>
-                          <p>
-                            <strong className="text-[#a8a293]">{isAr ? 'العنوان:' : 'Address:'}</strong>{' '}
-                            {ord.governorate} — {ord.address}
-                          </p>
-                          {ord.notes && (
-                            <p>
-                              <strong className="text-[#a8a293]">{isAr ? 'ملاحظات:' : 'Notes:'}</strong>{' '}
-                              {ord.notes}
-                            </p>
-                          )}
-                        </div>
-                        <div className="space-y-1.5 rounded-xl bg-[#0a0a0b] p-3">
-                          {ord.items.map((it, idx) => (
-                            <p key={idx} className="flex justify-between gap-2 text-[11px]">
-                              <span>
-                                {isAr ? it.nameAr : it.nameEn} ({it.size}) ×{it.quantity}
-                              </span>
-                              <span className="font-mono text-[#e5c35b]">
-                                {it.unitPrice !== null
-                                  ? formatMoney(it.unitPrice * it.quantity, data.settings.currency)
-                                  : isAr
-                                    ? 'عند التأكيد'
-                                    : 'TBD'}
-                              </span>
-                            </p>
-                          ))}
-                        </div>
-                      </div>
-
-                      <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-                        <span className="font-mono text-xs text-[#e5c35b]">
-                          {ord.hasUnpricedItems || ord.subtotal === null
-                            ? isAr
-                              ? 'الإجمالي: يتم تحديده مع العميل'
-                              : 'Subtotal: TBD'
-                            : `${isAr ? 'الإجمالي:' : 'Total:'} ${formatMoney(ord.subtotal, data.settings.currency)}`}
-                        </span>
-                        <a
-                          href={buildWhatsAppOrderUrl(
-                            ord.phone.startsWith('2') ? ord.phone : `2${ord.phone}`,
-                            isAr
-                              ? `أهلاً ${ord.customerName}، تم تأكيد حجز طلبك رقم #${ord.orderNumber} من ${data.settings.brandName}`
-                              : `Hi ${ord.customerName}, your ${data.settings.brandName} order #${ord.orderNumber} is confirmed!`
-                          )}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="inline-flex items-center gap-1.5 rounded-full bg-[#25d366] px-4 py-1.5 text-xs font-bold text-[#050505]"
-                        >
-                          <MessageCircle className="h-3.5 w-3.5" />
-                          {isAr ? 'تأكيد الحجز للعميل واتساب' : 'Confirm via WhatsApp'}
-                        </a>
-                      </div>
-                    </div>
-                  ))
-                )}
-              </div>
-            )}
-
-            {/* SETTINGS */}
+            {/* SECURITY & SETTINGS */}
             {tab === 'settings' && (
               <div className="space-y-5">
-                {/* WhatsApp Group & Mode Settings */}
+                {/* Change Password (SHA-256 hashed!) */}
+                <form
+                  onSubmit={handlePasswordChange}
+                  className="rounded-2xl border border-[#b8c8dc]/35 bg-[#101319] p-5 space-y-4"
+                >
+                  <div className="flex items-center gap-2 text-[#dce8f7]">
+                    <KeyRound className="h-4 w-4 text-[#e5c35b]" />
+                    <h3 className="text-sm font-bold">
+                      {isAr ? 'تغيير كلمة مرور الأدمن (مشفّرة SHA-256)' : 'Change Admin Password (SHA-256)'}
+                    </h3>
+                  </div>
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                    <input
+                      type="password"
+                      required
+                      autoComplete="current-password"
+                      value={curPw}
+                      onChange={(e) => setCurPw(e.target.value)}
+                      placeholder={isAr ? 'كلمة المرور الحالية' : 'Current password'}
+                      className="rounded-lg border border-white/15 bg-[#080a0d] px-3 py-2.5 text-xs focus:border-[#d4af37] focus:outline-none"
+                    />
+                    <input
+                      type="password"
+                      required
+                      minLength={6}
+                      autoComplete="new-password"
+                      value={newPw}
+                      onChange={(e) => setNewPw(e.target.value)}
+                      placeholder={isAr ? 'كلمة المرور الجديدة' : 'New password (min 6)'}
+                      className="rounded-lg border border-white/15 bg-[#080a0d] px-3 py-2.5 text-xs focus:border-[#d4af37] focus:outline-none"
+                    />
+                    <input
+                      type="password"
+                      required
+                      minLength={6}
+                      autoComplete="new-password"
+                      value={confirmPw}
+                      onChange={(e) => setConfirmPw(e.target.value)}
+                      placeholder={isAr ? 'تأكيد كلمة المرور الجديدة' : 'Confirm new password'}
+                      className="rounded-lg border border-white/15 bg-[#080a0d] px-3 py-2.5 text-xs focus:border-[#d4af37] focus:outline-none"
+                    />
+                  </div>
+                  <button
+                    type="submit"
+                    disabled={pwBusy}
+                    className="rounded-full bg-gradient-to-b from-[#eaf2fc] via-[#b8c8dc] to-[#7f92aa] px-6 py-2.5 text-xs font-extrabold text-[#090d14] disabled:opacity-60"
+                  >
+                    {pwBusy
+                      ? isAr
+                        ? 'جاري التشفير...'
+                        : 'Hashing...'
+                      : isAr
+                        ? 'تحديث كلمة المرور'
+                        : 'Update Password'}
+                  </button>
+                </form>
+
+                {/* WhatsApp Group & Number Settings */}
                 <div className="rounded-2xl border border-[#25d366]/35 bg-[#0e1511] p-5 space-y-4">
                   <h3 className="flex items-center gap-2 text-sm font-bold text-[#4be384]">
                     <MessageCircle className="h-4 w-4" />
-                    {isAr ? 'إعدادات التواصل والواتساب' : 'WhatsApp & Group Settings'}
+                    {isAr ? 'إعدادات التواصل (جروب واتساب / رقم مباشر)' : 'WhatsApp & Group Settings'}
                   </h3>
 
                   <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
@@ -1091,7 +1088,7 @@ export const AdminPanel: React.FC = () => {
                     </div>
                     <div>
                       <label className="mb-1 block text-xs text-[#b8cabd]">
-                        {isAr ? 'رقم واتساب احتياطي / مباشر' : 'Backup Direct WhatsApp Number'}
+                        {isAr ? 'رقم واتساب مباشر' : 'Direct WhatsApp Number'}
                       </label>
                       <input
                         value={settingsDraft.whatsappNumber}
@@ -1168,7 +1165,7 @@ export const AdminPanel: React.FC = () => {
 
                   <div>
                     <label className="mb-1 block text-xs text-[#a8a293]">
-                      {isAr ? 'لوجو مخصص (أو اتركه فارغاً للوجو الكروم المتحرك)' : 'Custom Logo (blank = animated chrome)'}
+                      {isAr ? 'لوجو مخصص (اتركه فارغاً للوجو الكروم 360°)' : 'Custom Logo (blank = 360° chrome)'}
                     </label>
                     <div className="flex gap-2">
                       <button
@@ -1188,7 +1185,7 @@ export const AdminPanel: React.FC = () => {
                           }}
                           className="rounded-lg border border-white/15 px-3 py-2 text-xs text-[#a8a293]"
                         >
-                          {isAr ? 'رجوع للكروم المتحرك' : 'Use Chrome Logo'}
+                          {isAr ? 'رجوع للكروم 360°' : 'Reset'}
                         </button>
                       )}
                       <input
@@ -1222,26 +1219,23 @@ export const AdminPanel: React.FC = () => {
                     />
                   </div>
 
-                  <div className="sm:col-span-2">
-                    <label className="mb-1 block text-xs text-[#a8a293]">
-                      {isAr ? 'كلمة مرور لوحة الأدمن' : 'Admin Password'}
-                    </label>
-                    <input
-                      value={settingsDraft.adminPassword}
-                      dir="ltr"
-                      onChange={(e) =>
-                        setSettingsDraft((s) => ({ ...s, adminPassword: e.target.value }))
-                      }
-                      className="w-full max-w-xs rounded-lg border border-white/15 bg-[#0a0a0b] px-3 py-2 font-mono text-xs focus:border-[#d4af37] focus:outline-none"
-                    />
-                  </div>
-
                   <div className="sm:col-span-2 pt-2">
                     <button
                       type="button"
                       onClick={() => {
-                        updateSettings(settingsDraft);
+                        updateSettings({
+                          brandName: settingsDraft.brandName,
+                          currency: settingsDraft.currency,
+                          instagramUrl: settingsDraft.instagramUrl,
+                          tiktokUrl: settingsDraft.tiktokUrl,
+                          announcementAr: settingsDraft.announcementAr,
+                          whatsappMode: settingsDraft.whatsappMode,
+                          whatsappGroupUrl: settingsDraft.whatsappGroupUrl,
+                          whatsappNumber: settingsDraft.whatsappNumber,
+                        });
+                        setQuickWaMode(settingsDraft.whatsappMode || 'group');
                         setQuickGroupUrl(settingsDraft.whatsappGroupUrl || '');
+                        setQuickWaNumber(settingsDraft.whatsappNumber || '');
                         notify(isAr ? 'تم حفظ كل إعدادات المتجر بنجاح!' : 'Settings saved!', 'success');
                       }}
                       className="rounded-full bg-[#d4af37] px-7 py-3 text-xs font-bold text-[#050505] hover:bg-[#f7d825]"
@@ -1259,8 +1253,8 @@ export const AdminPanel: React.FC = () => {
                     </h4>
                     <p className="text-xs text-[#a8a293]">
                       {isAr
-                        ? 'احفظ نسخة JSON من كل منتجاتك وأسعارك وصورك في أي وقت.'
-                        : 'Export or import all products, prices, images, and settings as JSON.'}
+                        ? 'احفظ نسخة JSON من كل منتجاتك وأسعارك وعروضك وطلباتك وصورك.'
+                        : 'Export or import all data and images as JSON.'}
                     </p>
                   </div>
                   <div className="flex flex-wrap gap-2">

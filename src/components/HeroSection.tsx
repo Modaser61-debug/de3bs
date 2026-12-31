@@ -36,16 +36,16 @@ export const HeroSection: React.FC = () => {
           <div className="absolute inset-x-0 bottom-0 h-36 bg-gradient-to-t from-[var(--bg-page)] to-transparent" />
         </div>
 
-        {/* Animated giant chrome De3bs watermark right behind the hero content */}
+        {/* Animated giant 360°-rotating chrome De3bs watermark right behind the hero content */}
         <div
           aria-hidden="true"
           className="pointer-events-none absolute inset-0 z-[2] flex items-center justify-center overflow-hidden"
         >
-          <div className="animate-chrome-drift opacity-[0.14]">
+          <div className="opacity-[0.16]">
             <ChromeDe3bsMark
               text={settings.brandName || 'De3bs'}
               widthClass="w-[95vw] sm:w-[75vw] max-w-[980px]"
-              animated={true}
+              spinMode="spin-bg"
               idSuffix="hero-bg"
             />
           </div>
@@ -54,12 +54,12 @@ export const HeroSection: React.FC = () => {
         {/* Hero Content */}
         <div className="relative z-10 mx-auto w-full max-w-7xl px-5 py-16 sm:px-8 lg:px-10">
           <div className="max-w-xl space-y-5 animate-slideUp">
-            {/* Hero floating animated chrome logo */}
-            <div className="pb-1">
+            {/* Hero foreground 360° rotating chrome logo */}
+            <div className="pb-2">
               <ChromeDe3bsMark
                 text={settings.brandName || 'De3bs'}
-                widthClass="w-48 sm:w-64"
-                animated={true}
+                widthClass="w-52 sm:w-72"
+                spinMode="spin-hero"
                 idSuffix="hero-fg"
               />
             </div>

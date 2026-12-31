@@ -1,7 +1,8 @@
 import React from 'react';
-import { ChevronLeft, ChevronRight, Globe, Instagram, Lock, MessageCircle, X } from 'lucide-react';
+import { Bell, ChevronLeft, ChevronRight, Globe, Instagram, MessageCircle, Truck, X } from 'lucide-react';
 import { useStore } from '../context/StoreContext';
 import { TEXT } from '../lib/i18n';
+import { openWhatsAppDestination, sanitizeExternalUrl } from '../lib/storage';
 import { BrandLogo } from './BrandLogo';
 
 export const NavDrawer: React.FC = () => {
@@ -13,10 +14,13 @@ export const NavDrawer: React.FC = () => {
     setMenuOpen,
     setSelectedCategoryId,
     setActivePolicy,
-    setAdminOpen,
+    setTrackingOpen,
+    setAlertsOpen,
+    publicAlertsCount,
   } = useStore();
   const t = TEXT[lang];
   const Arrow = lang === 'ar' ? ChevronLeft : ChevronRight;
+  const isAr = lang === 'ar';
 
   if (!menuOpen) return null;
 
@@ -28,22 +32,22 @@ export const NavDrawer: React.FC = () => {
     }, 60);
   };
 
+  const insta = sanitizeExternalUrl(data.settings.instagramUrl);
+
   return (
     <div className="fixed inset-0 z-50 flex">
-      {/* Backdrop */}
       <div
         className="absolute inset-0 bg-black/75 backdrop-blur-sm animate-fadeIn"
         onClick={() => setMenuOpen(false)}
       />
 
-      {/* Drawer panel (inspired by Video 1 Dolt minimalist gold-divider menu) */}
       <aside
         className={`relative z-10 flex h-full w-[86%] max-w-sm flex-col bg-[var(--bg-page)] border-e border-[var(--border-strong)] shadow-2xl ${
           lang === 'ar' ? 'animate-slideInStart' : 'animate-slideInEnd'
         }`}
       >
         <div className="flex items-center justify-between border-b border-[var(--border-subtle)] px-6 py-5">
-          <BrandLogo size="sm" />
+          <BrandLogo size="sm" spinMode="spin-header" />
           <button
             type="button"
             onClick={() => setMenuOpen(false)}
@@ -90,6 +94,39 @@ export const NavDrawer: React.FC = () => {
               </button>
             ))}
           </div>
+
+          <button
+            type="button"
+            onClick={() => {
+              setMenuOpen(false);
+              setAlertsOpen(true);
+            }}
+            className="flex w-full items-center justify-between border-b border-[var(--border-subtle)] py-4 text-start text-xs font-semibold tracking-[0.14em] uppercase text-[var(--text-primary)] transition hover:text-[var(--text-accent)]"
+          >
+            <span className="inline-flex items-center gap-2">
+              <Bell className="h-4 w-4 text-[#f7d825]" />
+              {isAr ? 'العروض والإشعارات' : 'OFFERS & ALERTS'}
+            </span>
+            {publicAlertsCount > 0 && (
+              <span className="rounded-full bg-[#f7d825] px-2 py-0.5 font-mono text-[10px] font-bold text-[#050505]">
+                {publicAlertsCount}
+              </span>
+            )}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setMenuOpen(false);
+              setTrackingOpen(true);
+            }}
+            className="flex w-full items-center justify-between border-b border-[var(--border-subtle)] py-4 text-start text-xs font-semibold tracking-[0.14em] uppercase text-[var(--text-primary)] transition hover:text-[var(--text-accent)]"
+          >
+            <span className="inline-flex items-center gap-2">
+              <Truck className="h-4 w-4 text-[var(--text-accent)]" />
+              {isAr ? 'تتبع طلبك' : 'TRACK ORDER'}
+            </span>
+          </button>
 
           <button
             type="button"
@@ -150,36 +187,30 @@ export const NavDrawer: React.FC = () => {
               type="button"
               onClick={() => {
                 setMenuOpen(false);
-                setAdminOpen(true);
+                openWhatsAppDestination(
+                  data.settings,
+                  isAr
+                    ? `أهلاً ${data.settings.brandName} 👋 عاوز أستفسر عن المنتجات.`
+                    : `Hello ${data.settings.brandName} 👋 I have a question.`
+                );
               }}
-              className="flex flex-1 items-center justify-center gap-2 rounded-lg bg-[var(--btn-primary-bg)] px-3 py-2.5 text-xs font-bold text-[var(--btn-primary-text)] transition hover:opacity-90"
+              className="flex flex-1 items-center justify-center gap-2 rounded-lg bg-[#25d366] px-3 py-2.5 text-xs font-bold text-[#050505] transition hover:brightness-105"
             >
-              <Lock className="h-3.5 w-3.5" />
-              <span>{t.adminPanel}</span>
+              <MessageCircle className="h-3.5 w-3.5" />
+              <span>{isAr ? 'واتساب' : 'WhatsApp'}</span>
             </button>
           </div>
 
           <div className="flex items-center justify-center gap-4 pt-1 text-[var(--text-accent)]">
-            {data.settings.instagramUrl && (
+            {insta && (
               <a
-                href={data.settings.instagramUrl}
+                href={insta}
                 target="_blank"
-                rel="noreferrer"
+                rel="noopener noreferrer"
                 className="p-1.5 transition hover:opacity-70"
                 aria-label="Instagram"
               >
                 <Instagram className="h-4 w-4" />
-              </a>
-            )}
-            {data.settings.whatsappNumber && (
-              <a
-                href={`https://wa.me/${data.settings.whatsappNumber.replace(/[^\d]/g, '')}`}
-                target="_blank"
-                rel="noreferrer"
-                className="p-1.5 transition hover:opacity-70"
-                aria-label="WhatsApp"
-              >
-                <MessageCircle className="h-4 w-4" />
               </a>
             )}
           </div>

@@ -6,6 +6,15 @@ export type ThemePreset = 'obsidian-gold' | 'stone-navy';
 
 export type WhatsAppMode = 'group' | 'number';
 
+export type OrderStatus =
+  | 'pending'
+  | 'confirmed'
+  | 'packing'
+  | 'shipped'
+  | 'out_for_delivery'
+  | 'delivered'
+  | 'cancelled';
+
 export interface ProductColor {
   nameAr: string;
   nameEn: string;
@@ -22,7 +31,7 @@ export interface Product {
   descriptionEn: string;
   price: number | null;
   compareAtPrice: number | null;
-  images: string[]; // URLs, /images/*.jpg, or idb:<key>
+  images: string[];
   sizes: string[];
   colors: ProductColor[];
   stockStatus: 'in_stock' | 'sold_out' | 'low_stock';
@@ -66,6 +75,12 @@ export interface OrderItem {
   image: string;
 }
 
+export interface OrderStatusEvent {
+  status: OrderStatus;
+  note?: string;
+  at: string;
+}
+
 export interface Order {
   id: string;
   orderNumber: string;
@@ -77,8 +92,12 @@ export interface Order {
   items: OrderItem[];
   subtotal: number | null;
   hasUnpricedItems: boolean;
-  status: 'pending' | 'confirmed' | 'shipped' | 'delivered' | 'cancelled';
+  status: OrderStatus;
+  trackingCode?: string;
+  trackingNote?: string;
+  statusHistory?: OrderStatusEvent[];
   createdAt: string;
+  updatedAt?: string;
 }
 
 export interface AdminNotification {
@@ -102,11 +121,35 @@ export interface ExchangeRequest {
   status: 'new' | 'done';
 }
 
+export interface OfferItem {
+  id: string;
+  titleAr: string;
+  titleEn: string;
+  descriptionAr: string;
+  descriptionEn: string;
+  badgeAr: string;
+  badgeEn: string;
+  code?: string;
+  active: boolean;
+  createdAt: string;
+}
+
+export interface PublicAlert {
+  id: string;
+  titleAr: string;
+  titleEn: string;
+  bodyAr: string;
+  bodyEn: string;
+  tag: 'offer' | 'drop' | 'info';
+  active: boolean;
+  createdAt: string;
+}
+
 export interface StoreSettings {
   brandName: string;
   taglineAr: string;
   taglineEn: string;
-  logoImage: string; // optional uploaded custom logo (URL or idb:<key>)
+  logoImage: string;
   announcementAr: string;
   announcementEn: string;
   currency: string;
@@ -139,12 +182,13 @@ export interface StoreSettings {
   refundPolicyAr: string;
   refundPolicyEn: string;
   branches: Branch[];
-  adminPassword: string;
+  adminPassword?: string; // legacy fallback only — cleared on upgrade
+  adminPasswordHash?: string; // SHA-256 hex digest
   subscribers: string[];
 }
 
 export interface CartItem {
-  key: string; // productId::size::color
+  key: string;
   productId: string;
   size: string;
   color?: string;
@@ -157,6 +201,8 @@ export interface StoreData {
   orders: Order[];
   notifications: AdminNotification[];
   exchangeRequests: ExchangeRequest[];
+  offers: OfferItem[];
+  publicAlerts: PublicAlert[];
   settings: StoreSettings;
 }
 

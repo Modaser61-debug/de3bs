@@ -248,6 +248,42 @@ export function triggerDesktopNotification(title: string, body: string): void {
   }
 }
 
+export function sanitizeExternalUrl(raw: string | undefined | null): string {
+  if (!raw) return '';
+  const trimmed = raw.trim();
+  if (/^https?:\/\//i.test(trimmed)) return trimmed;
+  return '';
+}
+
+export async function sha256Hex(input: string): Promise<string> {
+  try {
+    if (typeof crypto !== 'undefined' && crypto.subtle) {
+      const bytes = new TextEncoder().encode(`de3bs_salt_v1::${input}`);
+      const digest = await crypto.subtle.digest('SHA-256', bytes);
+      return Array.from(new Uint8Array(digest))
+        .map((b) => b.toString(16).padStart(2, '0'))
+        .join('');
+    }
+  } catch {
+    // fallback below
+  }
+  // Lightweight deterministic fallback if subtle crypto is unavailable on insecure origin
+  let h1 = 0xdeadbeef ^ input.length;
+  let h2 = 0x41c6ce57 ^ input.length;
+  for (let i = 0; i < input.length; i++) {
+    const ch = input.charCodeAt(i);
+    h1 = Math.imul(h1 ^ ch, 2654435761);
+    h2 = Math.imul(h2 ^ ch, 1597334677);
+  }
+  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+  return `${(h2 >>> 0).toString(16).padStart(8, '0')}${(h1 >>> 0).toString(16).padStart(8, '0')}`;
+}
+
+export function normalizePhoneDigits(phone: string): string {
+  return phone.replace(/[^\d]/g, '').replace(/^20/, '').replace(/^0+/, '');
+}
+
 export async function exportStoreBackup(data: StoreData): Promise<string> {
   // Resolve idb images into backup JSON so export is completely portable
   const resolvedProducts = await Promise.all(

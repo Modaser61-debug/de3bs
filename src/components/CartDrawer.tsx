@@ -24,6 +24,7 @@ export const CartDrawer: React.FC = () => {
     removeFromCart,
     clearCart,
     addOrder,
+    openTrackingFor,
     notify,
   } = useStore();
   const t = TEXT[lang];
@@ -230,6 +231,17 @@ export const CartDrawer: React.FC = () => {
                   {lang === 'ar' ? 'نسخ رسالة الطلب مرة أخرى' : 'Copy order message again'}
                 </button>
               )}
+              <button
+                type="button"
+                onClick={() => {
+                  const num = lastOrderNum;
+                  closeAll();
+                  openTrackingFor(num);
+                }}
+                className="rounded-full border border-[#b8c8dc]/50 bg-[#141820] px-5 py-2.5 text-xs font-bold text-[#dce8f7] hover:border-[#e5c35b]"
+              >
+                {lang === 'ar' ? 'تتبع حالة طلبك الآن' : 'Track Your Order Now'}
+              </button>
               <button
                 type="button"
                 onClick={closeAll}

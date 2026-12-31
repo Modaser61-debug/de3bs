@@ -3,7 +3,7 @@ import { useStore } from '../context/StoreContext';
 import { ChromeDe3bsMark } from './BrandLogo';
 
 /**
- * Animated drifting chrome De3bs watermark sitting subtly behind page content.
+ * Animated 360°-rotating liquid-chrome De3bs watermark floating behind page content.
  */
 export const ChromeBackgroundWatermark: React.FC = () => {
   const { data } = useStore();
@@ -14,13 +14,13 @@ export const ChromeBackgroundWatermark: React.FC = () => {
       aria-hidden="true"
       className="pointer-events-none fixed inset-0 z-0 overflow-hidden select-none"
     >
-      {/* Center monumental drifting chrome watermark */}
+      {/* Center monumental 360°-orbiting chrome watermark */}
       <div className="flex h-full w-full items-center justify-center">
-        <div className="animate-chrome-drift opacity-[0.055]">
+        <div className="opacity-[0.06]">
           <ChromeDe3bsMark
             text={brand}
-            widthClass="w-[125vw] max-w-[1400px]"
-            animated={false}
+            widthClass="w-[120vw] max-w-[1320px]"
+            spinMode="spin-bg"
             idSuffix="bg-main"
           />
         </div>

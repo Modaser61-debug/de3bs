@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
-import { ArrowLeft, ArrowRight, ExternalLink, Instagram, Lock, MapPin, MessageCircle } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Bell, ExternalLink, Instagram, MapPin, MessageCircle, Truck } from 'lucide-react';
 import { useStore } from '../context/StoreContext';
 import { TEXT } from '../lib/i18n';
+import { openWhatsAppDestination, sanitizeExternalUrl } from '../lib/storage';
 import { BrandLogo } from './BrandLogo';
 
 export const Footer: React.FC = () => {
@@ -12,12 +13,14 @@ export const Footer: React.FC = () => {
     notify,
     setSelectedCategoryId,
     setActivePolicy,
-    setAdminOpen,
+    setTrackingOpen,
+    setAlertsOpen,
   } = useStore();
   const t = TEXT[lang];
   const { settings } = data;
   const [email, setEmail] = useState('');
   const Arrow = lang === 'ar' ? ArrowLeft : ArrowRight;
+  const isAr = lang === 'ar';
 
   const handleSubscribe = (e: React.FormEvent) => {
     e.preventDefault();
@@ -32,10 +35,13 @@ export const Footer: React.FC = () => {
     document.getElementById('catalog-section')?.scrollIntoView({ behavior: 'smooth' });
   };
 
+  const instaUrl = sanitizeExternalUrl(settings.instagramUrl);
+  const tiktokUrl = sanitizeExternalUrl(settings.tiktokUrl);
+
   return (
-    <footer className="border-t border-[var(--border-subtle)] bg-[var(--bg-surface)] pt-14 pb-10">
+    <footer className="relative z-10 border-t border-[var(--border-subtle)] bg-[var(--bg-surface)] pt-14 pb-10">
       <div className="mx-auto max-w-7xl px-5 sm:px-6 lg:px-8">
-        {/* Newsletter block (inspired by Video 1 Dolt gold-border input) */}
+        {/* Newsletter block */}
         <div className="mx-auto mb-14 max-w-md text-center space-y-4">
           <p className="text-xs font-semibold tracking-[0.2em] uppercase text-[var(--text-accent)]">
             {t.subscribeTitle}
@@ -59,22 +65,22 @@ export const Footer: React.FC = () => {
           </form>
 
           <div className="flex items-center justify-center gap-4 pt-1">
-            {settings.instagramUrl && (
+            {instaUrl && (
               <a
-                href={settings.instagramUrl}
+                href={instaUrl}
                 target="_blank"
-                rel="noreferrer"
+                rel="noopener noreferrer"
                 aria-label="Instagram"
                 className="flex h-9 w-9 items-center justify-center rounded-full border border-[var(--border-subtle)] text-[var(--text-accent)] transition hover:border-[var(--accent)]"
               >
                 <Instagram className="h-4 w-4" />
               </a>
             )}
-            {settings.tiktokUrl && (
+            {tiktokUrl && (
               <a
-                href={settings.tiktokUrl}
+                href={tiktokUrl}
                 target="_blank"
-                rel="noreferrer"
+                rel="noopener noreferrer"
                 aria-label="TikTok"
                 className="flex h-9 w-9 items-center justify-center rounded-full border border-[var(--border-subtle)] text-[var(--text-accent)] transition hover:border-[var(--accent)]"
               >
@@ -83,37 +89,51 @@ export const Footer: React.FC = () => {
                 </svg>
               </a>
             )}
-            {settings.whatsappNumber && (
-              <a
-                href={`https://wa.me/${settings.whatsappNumber.replace(/[^\d]/g, '')}`}
-                target="_blank"
-                rel="noreferrer"
-                aria-label="WhatsApp"
-                className="flex h-9 w-9 items-center justify-center rounded-full border border-[var(--border-subtle)] text-[var(--text-accent)] transition hover:border-[var(--accent)]"
-              >
-                <MessageCircle className="h-4 w-4" />
-              </a>
-            )}
+            <button
+              type="button"
+              onClick={() =>
+                openWhatsAppDestination(
+                  settings,
+                  isAr
+                    ? `أهلاً ${settings.brandName} 👋 عاوز أستفسر عن المنتجات.`
+                    : `Hello ${settings.brandName} 👋 I have a question.`
+                )
+              }
+              aria-label="WhatsApp"
+              className="flex h-9 w-9 items-center justify-center rounded-full border border-[var(--border-subtle)] text-[var(--text-accent)] transition hover:border-[var(--accent)]"
+            >
+              <MessageCircle className="h-4 w-4" />
+            </button>
           </div>
         </div>
 
         <div className="luxury-divider mb-12" />
 
-        {/* Multi-column footer (inspired by Video 2 Scarpiera: Shop / Support / Locations) */}
+        {/* Multi-column footer (NO public admin link!) */}
         <div className="grid grid-cols-1 gap-10 md:grid-cols-12">
           <div className="space-y-4 md:col-span-4">
-            <BrandLogo size="md" />
+            <BrandLogo size="md" spinMode="spin-header" />
             <p className="max-w-xs text-xs leading-relaxed text-[var(--text-secondary)]">
               {lang === 'ar' ? settings.taglineAr : settings.taglineEn}
             </p>
-            <button
-              type="button"
-              onClick={() => setAdminOpen(true)}
-              className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border-subtle)] px-3.5 py-1.5 text-[11px] font-semibold text-[var(--text-secondary)] transition hover:border-[var(--accent)] hover:text-[var(--text-accent)]"
-            >
-              <Lock className="h-3 w-3" />
-              <span>{t.adminPanel}</span>
-            </button>
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={() => setTrackingOpen(true)}
+                className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border-subtle)] px-3.5 py-1.5 text-[11px] font-semibold text-[var(--text-accent)] transition hover:border-[var(--accent)]"
+              >
+                <Truck className="h-3 w-3" />
+                <span>{isAr ? 'تتبع طلبك' : 'Track Order'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setAlertsOpen(true)}
+                className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border-subtle)] px-3.5 py-1.5 text-[11px] font-semibold text-[var(--text-secondary)] transition hover:border-[var(--accent)] hover:text-[var(--text-accent)]"
+              >
+                <Bell className="h-3 w-3" />
+                <span>{isAr ? 'العروض والإشعارات' : 'Offers & Alerts'}</span>
+              </button>
+            </div>
           </div>
 
           <div className="space-y-3 md:col-span-2">
@@ -122,7 +142,7 @@ export const Footer: React.FC = () => {
             </h4>
             <ul className="space-y-2 text-xs text-[var(--text-secondary)]">
               <li>
-                <button type="button" onClick={() => jumpCat('all')} className="hover:text-[var(--text-primary)]">
+                <button type="button" onClick={() => jumpCat('all')} className="text-start hover:text-[var(--text-primary)]">
                   {t.allProducts}
                 </button>
               </li>
@@ -131,7 +151,7 @@ export const Footer: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => jumpCat(cat.id)}
-                    className="hover:text-[var(--text-primary)]"
+                    className="text-start hover:text-[var(--text-primary)]"
                   >
                     {lang === 'ar' ? cat.nameAr : cat.nameEn}
                   </button>
@@ -173,31 +193,34 @@ export const Footer: React.FC = () => {
               {t.locationsCol}
             </h4>
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 md:grid-cols-1 lg:grid-cols-2">
-              {settings.branches.map((br) => (
-                <div
-                  key={br.id}
-                  className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] p-3 space-y-1.5"
-                >
-                  <p className="flex items-start gap-1.5 text-xs font-semibold text-[var(--text-primary)]">
-                    <MapPin className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--text-accent)]" />
-                    <span>{lang === 'ar' ? br.nameAr : br.nameEn}</span>
-                  </p>
-                  <p className="text-[11px] leading-relaxed text-[var(--text-secondary)]">
-                    {lang === 'ar' ? br.addressAr : br.addressEn}
-                  </p>
-                  {br.mapsUrl && (
-                    <a
-                      href={br.mapsUrl}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="inline-flex items-center gap-1 text-[10px] font-semibold text-[var(--text-accent)] hover:underline"
-                    >
-                      <span>{t.viewOnMaps}</span>
-                      <ExternalLink className="h-2.5 w-2.5" />
-                    </a>
-                  )}
-                </div>
-              ))}
+              {settings.branches.map((br) => {
+                const mapHref = sanitizeExternalUrl(br.mapsUrl);
+                return (
+                  <div
+                    key={br.id}
+                    className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] p-3 space-y-1.5"
+                  >
+                    <p className="flex items-start gap-1.5 text-xs font-semibold text-[var(--text-primary)]">
+                      <MapPin className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--text-accent)]" />
+                      <span>{lang === 'ar' ? br.nameAr : br.nameEn}</span>
+                    </p>
+                    <p className="text-[11px] leading-relaxed text-[var(--text-secondary)]">
+                      {lang === 'ar' ? br.addressAr : br.addressEn}
+                    </p>
+                    {mapHref && (
+                      <a
+                        href={mapHref}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 text-[10px] font-semibold text-[var(--text-accent)] hover:underline"
+                      >
+                        <span>{t.viewOnMaps}</span>
+                        <ExternalLink className="h-2.5 w-2.5" />
+                      </a>
+                    )}
+                  </div>
+                );
+              })}
             </div>
           </div>
         </div>
