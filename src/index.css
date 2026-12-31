@@ -1,0 +1,240 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root,
+[data-theme='obsidian-gold'] {
+  --bg-page: #050505;
+  --bg-surface: #0b0b0c;
+  --bg-card: #09090a;
+  --bg-elevated: #121215;
+  --text-primary: #f5f1e4;
+  --text-secondary: #a8a293;
+  --text-accent: #e5c35b;
+  --accent: #d4af37;
+  --accent-bright: #f7d825;
+  --accent-ink: #050505;
+  --border-subtle: rgba(212, 175, 55, 0.22);
+  --border-strong: rgba(212, 175, 55, 0.55);
+  --ribbon-bg: #16140d;
+  --ribbon-text: #f5dc82;
+  --pill-soldout-bg: #f7d825;
+  --pill-soldout-text: #050505;
+  --pill-sale-bg: #f7d825;
+  --pill-sale-text: #050505;
+  --header-bg: rgba(5, 5, 5, 0.88);
+  --btn-primary-bg: #d4af37;
+  --btn-primary-text: #050505;
+  --btn-secondary-bg: transparent;
+  --btn-secondary-text: #e5c35b;
+  --img-blend: normal;
+  --card-shadow: none;
+}
+
+[data-theme='stone-navy'] {
+  --bg-page: #d5d7dc;
+  --bg-surface: #e3e5e9;
+  --bg-card: #dcdfe4;
+  --bg-elevated: #eceef1;
+  --text-primary: #141c2c;
+  --text-secondary: #4e5668;
+  --text-accent: #10203f;
+  --accent: #10203f;
+  --accent-bright: #18305c;
+  --accent-ink: #f8fafc;
+  --border-subtle: rgba(16, 32, 63, 0.16);
+  --border-strong: rgba(16, 32, 63, 0.45);
+  --ribbon-bg: #10203f;
+  --ribbon-text: #ffffff;
+  --pill-soldout-bg: #10203f;
+  --pill-soldout-text: #ffffff;
+  --pill-sale-bg: #10203f;
+  --pill-sale-text: #ffffff;
+  --header-bg: rgba(213, 215, 220, 0.92);
+  --btn-primary-bg: #10203f;
+  --btn-primary-text: #ffffff;
+  --btn-secondary-bg: transparent;
+  --btn-secondary-text: #10203f;
+  --img-blend: normal;
+  --card-shadow: 0 10px 28px rgba(16, 32, 63, 0.08);
+}
+
+html {
+  scroll-behavior: smooth;
+  background-color: var(--bg-page);
+  color: var(--text-primary);
+}
+
+body {
+  background-color: var(--bg-page);
+  color: var(--text-primary);
+  font-family: 'Cairo', 'Inter', system-ui, sans-serif;
+  overflow-x: hidden;
+  transition: background-color 0.25s ease, color 0.25s ease;
+}
+
+/* Custom sleek scrollbar */
+::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+::-webkit-scrollbar-track {
+  background: var(--bg-page);
+}
+::-webkit-scrollbar-thumb {
+  background: var(--border-strong);
+  border-radius: 99px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: var(--accent);
+}
+
+/* Pause marquee on hover */
+.marquee-track {
+  display: flex;
+  width: max-content;
+  will-change: transform;
+}
+.marquee-wrapper:hover .marquee-track {
+  animation-play-state: paused;
+}
+[dir='rtl'] .marquee-rtl {
+  animation-name: marquee-rtl;
+}
+@keyframes marquee-rtl {
+  0% {
+    transform: translateX(0%);
+  }
+  100% {
+    transform: translateX(50%);
+  }
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+/* Subtle luxury gold grain highlight */
+.luxury-divider {
+  height: 1px;
+  background: linear-gradient(90deg, transparent, var(--border-strong), transparent);
+}
+
+.btn-shimmer {
+  position: relative;
+  overflow: hidden;
+}
+.btn-shimmer::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    110deg,
+    transparent 20%,
+    rgba(255, 255, 255, 0.22) 50%,
+    transparent 80%
+  );
+  transform: translateX(-100%);
+  transition: transform 0.65s ease;
+}
+.btn-shimmer:hover::after {
+  transform: translateX(100%);
+}
+
+/* Liquid Chrome Logo & Background Watermark Animations */
+@keyframes chromeFloat {
+  0%,
+  100% {
+    transform: translateY(0px) rotate(-0.4deg) scale(1);
+  }
+  50% {
+    transform: translateY(-4px) rotate(0.4deg) scale(1.02);
+  }
+}
+
+@keyframes chromeDrift {
+  0% {
+    transform: translate3d(-4%, -2%, 0) rotate(-6deg) scale(1.02);
+  }
+  50% {
+    transform: translate3d(4%, 2%, 0) rotate(-4deg) scale(1.06);
+  }
+  100% {
+    transform: translate3d(-4%, -2%, 0) rotate(-6deg) scale(1.02);
+  }
+}
+
+@keyframes chromeDriftSlow {
+  0% {
+    transform: translateX(0%);
+  }
+  100% {
+    transform: translateX(-50%);
+  }
+}
+
+@keyframes chromeSheen {
+  0% {
+    transform: translateX(-140%) skewX(-24deg);
+  }
+  55%,
+  100% {
+    transform: translateX(240%) skewX(-24deg);
+  }
+}
+
+@keyframes bellRing {
+  0%,
+  100% {
+    transform: rotate(0deg);
+  }
+  12% {
+    transform: rotate(16deg);
+  }
+  24% {
+    transform: rotate(-14deg);
+  }
+  36% {
+    transform: rotate(10deg);
+  }
+  48% {
+    transform: rotate(-6deg);
+  }
+  60% {
+    transform: rotate(0deg);
+  }
+}
+
+.animate-chrome-float {
+  animation: chromeFloat 4.2s ease-in-out infinite;
+}
+
+.animate-chrome-drift {
+  animation: chromeDrift 14s ease-in-out infinite;
+}
+
+.animate-chrome-marquee {
+  display: flex;
+  width: max-content;
+  animation: chromeDriftSlow 36s linear infinite;
+}
+
+.animate-chrome-sheen {
+  animation: chromeSheen 3.8s ease-in-out infinite;
+}
+
+.animate-bell-ring {
+  animation: bellRing 2.6s ease-in-out infinite;
+  transform-origin: top center;
+}
+
+.chrome-wordmark {
+  font-family: 'Metal Mania', 'Unbounded', serif;
+  filter: drop-shadow(0 3px 10px rgba(155, 178, 204, 0.28))
+    drop-shadow(0 1px 0px #0d1117);
+}
+
