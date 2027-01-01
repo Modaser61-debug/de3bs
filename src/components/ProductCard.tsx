@@ -141,14 +141,14 @@ export const ProductCard: React.FC<ProductCardProps> = ({ product, compact = fal
           )}
         </button>
 
-        {/* Smart price slot — honors Admin priceMode cleanly (hidden by default!) */}
+        {/* Smart price slot — bold gold monospace display matching the reference layout */}
         {showPrice ? (
-          <div className="flex flex-wrap items-center justify-center gap-2">
-            <span className="font-mono text-xs sm:text-sm font-bold text-[var(--text-accent)]">
+          <div className="flex flex-col items-center justify-center gap-0.5 py-0.5" dir="ltr">
+            <span className="font-mono text-sm sm:text-[15px] font-bold tracking-[0.14em] text-[#e9c85d]">
               {formatMoney(product.price as number, currency)}
             </span>
             {product.compareAtPrice && product.compareAtPrice > (product.price as number) && (
-              <span className="font-mono text-[11px] text-[var(--text-secondary)] line-through opacity-75">
+              <span className="font-mono text-[11px] tracking-[0.1em] text-[var(--text-secondary)] line-through opacity-75">
                 {formatMoney(product.compareAtPrice, currency)}
               </span>
             )}

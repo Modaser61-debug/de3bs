@@ -149,7 +149,7 @@ export function saveLang(lang: 'ar' | 'en'): void {
 
 export function formatMoney(amount: number, currency = 'LE'): string {
   const formatted = new Intl.NumberFormat('en-US', {
-    minimumFractionDigits: amount % 1 === 0 ? 0 : 2,
+    minimumFractionDigits: 2,
     maximumFractionDigits: 2,
   }).format(amount);
   return `${currency} ${formatted}`;

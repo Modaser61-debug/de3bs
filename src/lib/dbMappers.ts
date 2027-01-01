@@ -189,17 +189,44 @@ export function mapExchangeFromDb(row: Record<string, any>): ExchangeRequest {
 }
 
 /**
- * Uploads an image file to Supabase Storage (`de3bs-media`) and returns its public HTTPS URL.
+ * Uploads an image file via the secure `upload-media` Edge Function (validates admin session token)
+ * and stores it in Supabase Storage (`de3bs-media`), returning a public HTTPS URL visible on ALL devices.
  */
-export async function uploadImageToSupabase(file: File, folder = 'products'): Promise<string> {
-  const safeExt = (file.name.split('.').pop() || 'jpg').toLowerCase().replace(/[^a-z0-9]/g, '');
-  const path = `${folder}/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${safeExt || 'jpg'}`;
-  const { error } = await supabase.storage.from(MEDIA_BUCKET).upload(path, file, {
-    upsert: true,
-    contentType: file.type || 'image/jpeg',
-    cacheControl: '31536000',
+export async function uploadImageToSupabase(
+  file: File,
+  folder = 'products',
+  adminToken?: string
+): Promise<string> {
+  const token = adminToken || (() => {
+    try {
+      return localStorage.getItem('de3bs_admin_token_v1') || '';
+    } catch {
+      return '';
+    }
+  })();
+
+  if (!token) {
+    throw new Error('يجب تسجيل الدخول للأدمن أولاً لرفع الصور');
+  }
+
+  const form = new FormData();
+  form.append('file', file);
+  form.append('folder', folder);
+  form.append('token', token);
+
+  const supabaseUrl =
+    import.meta.env.VITE_SUPABASE_URL || 'https://cnqvzlrrvaravfqmcbwr.supabase.co';
+  const res = await fetch(`${supabaseUrl}/functions/v1/upload-media`, {
+    method: 'POST',
+    headers: {
+      'x-admin-token': token,
+    },
+    body: form,
   });
-  if (error) throw error;
-  const { data } = supabase.storage.from(MEDIA_BUCKET).getPublicUrl(path);
-  return data.publicUrl;
+
+  const payload = await res.json().catch(() => ({}));
+  if (!res.ok || !payload?.url) {
+    throw new Error(payload?.error || `Upload failed (${res.status})`);
+  }
+  return String(payload.url);
 }

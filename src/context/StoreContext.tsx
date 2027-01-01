@@ -839,11 +839,19 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   };
 
   const deleteOrder = (id: string) => {
+    const prevOrders = data.orders;
     setData((prev) => ({
       ...prev,
       orders: prev.orders.filter((o) => o.id !== id),
     }));
-    supabase.rpc('admin_delete_order', { p_token: tokenRef.current, p_id: id });
+    supabase
+      .rpc('admin_delete_order', { p_token: tokenRef.current, p_id: id })
+      .then(({ error }) => {
+        if (error) {
+          setData((prev) => ({ ...prev, orders: prevOrders }));
+          notify(error.message, 'error');
+        }
+      });
   };
 
   const addExchangeRequest = (
@@ -880,24 +888,39 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         r.id === id ? { ...r, status: nextStatus } : r
       ),
     }));
-    supabase.rpc('admin_manage_exchange', {
-      p_token: tokenRef.current,
-      p_id: id,
-      p_action: 'status',
-      p_status: nextStatus,
-    });
+    supabase
+      .rpc('admin_manage_exchange', {
+        p_token: tokenRef.current,
+        p_id: id,
+        p_action: 'status',
+        p_status: nextStatus,
+      })
+      .then(({ error }) => {
+        if (error) {
+          notify(error.message, 'error');
+          loadAdminDashboard(tokenRef.current);
+        }
+      });
   };
 
   const deleteExchangeRequest = (id: string) => {
+    const prevList = data.exchangeRequests;
     setData((prev) => ({
       ...prev,
       exchangeRequests: prev.exchangeRequests.filter((r) => r.id !== id),
     }));
-    supabase.rpc('admin_manage_exchange', {
-      p_token: tokenRef.current,
-      p_id: id,
-      p_action: 'delete',
-    });
+    supabase
+      .rpc('admin_manage_exchange', {
+        p_token: tokenRef.current,
+        p_id: id,
+        p_action: 'delete',
+      })
+      .then(({ error }) => {
+        if (error) {
+          setData((prev) => ({ ...prev, exchangeRequests: prevList }));
+          notify(error.message, 'error');
+        }
+      });
   };
 
   const upsertOffer = (offer: OfferItem) => {
@@ -916,11 +939,21 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   };
 
   const deleteOffer = (id: string) => {
+    const prevOffers = data.offers;
     setData((prev) => ({
       ...prev,
       offers: prev.offers.filter((o) => o.id !== id),
     }));
-    supabase.rpc('admin_delete_offer', { p_token: tokenRef.current, p_id: id });
+    supabase
+      .rpc('admin_delete_offer', { p_token: tokenRef.current, p_id: id })
+      .then(({ error }) => {
+        if (error) {
+          setData((prev) => ({ ...prev, offers: prevOffers }));
+          notify(error.message, 'error');
+        } else {
+          notify(langRef.current === 'ar' ? 'تم حذف العرض نهائياً' : 'Offer deleted', 'success');
+        }
+      });
   };
 
   const upsertPublicAlert = (alert: PublicAlert) => {
@@ -942,11 +975,21 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   };
 
   const deletePublicAlert = (id: string) => {
+    const prevAlerts = data.publicAlerts;
     setData((prev) => ({
       ...prev,
       publicAlerts: prev.publicAlerts.filter((a) => a.id !== id),
     }));
-    supabase.rpc('admin_delete_public_alert', { p_token: tokenRef.current, p_id: id });
+    supabase
+      .rpc('admin_delete_public_alert', { p_token: tokenRef.current, p_id: id })
+      .then(({ error }) => {
+        if (error) {
+          setData((prev) => ({ ...prev, publicAlerts: prevAlerts }));
+          notify(error.message, 'error');
+        } else {
+          notify(langRef.current === 'ar' ? 'تم حذف الإشعار نهائياً' : 'Alert deleted', 'success');
+        }
+      });
   };
 
   const markNotificationRead = (id: string) => {
@@ -954,11 +997,15 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       ...prev,
       notifications: prev.notifications.map((n) => (n.id === id ? { ...n, read: true } : n)),
     }));
-    supabase.rpc('admin_manage_notifications', {
-      p_token: tokenRef.current,
-      p_action: 'read_one',
-      p_id: id,
-    });
+    supabase
+      .rpc('admin_manage_notifications', {
+        p_token: tokenRef.current,
+        p_action: 'read_one',
+        p_id: id,
+      })
+      .then(({ error }) => {
+        if (error) console.warn(error.message);
+      });
   };
 
   const markAllNotificationsRead = () => {
@@ -966,24 +1013,43 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       ...prev,
       notifications: prev.notifications.map((n) => ({ ...n, read: true })),
     }));
-    supabase.rpc('admin_manage_notifications', {
-      p_token: tokenRef.current,
-      p_action: 'read_all',
-    });
+    supabase
+      .rpc('admin_manage_notifications', {
+        p_token: tokenRef.current,
+        p_action: 'read_all',
+      })
+      .then(({ error }) => {
+        if (error) notify(error.message, 'error');
+      });
   };
 
   const clearNotifications = () => {
+    const prevNotifs = data.notifications;
     setData((prev) => ({ ...prev, notifications: [] }));
-    supabase.rpc('admin_manage_notifications', {
-      p_token: tokenRef.current,
-      p_action: 'clear',
-    });
+    supabase
+      .rpc('admin_manage_notifications', {
+        p_token: tokenRef.current,
+        p_action: 'clear',
+      })
+      .then(({ error }) => {
+        if (error) {
+          setData((prev) => ({ ...prev, notifications: prevNotifs }));
+          notify(error.message, 'error');
+        }
+      });
   };
 
   const addSubscriber = (email: string) => {
     const clean = email.trim().toLowerCase();
     if (!clean) return;
-    supabase.from('subscribers').insert({ email: clean });
+    supabase
+      .from('subscribers')
+      .insert({ email: clean })
+      .then(({ error }) => {
+        if (error && !error.message.includes('duplicate')) {
+          console.warn('Subscriber error:', error.message);
+        }
+      });
   };
 
   const replaceAllData = (next: StoreData) => {

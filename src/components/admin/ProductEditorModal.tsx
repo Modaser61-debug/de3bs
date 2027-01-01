@@ -2,7 +2,6 @@ import React, { useRef, useState } from 'react';
 import { ImagePlus, Plus, Star, Trash2, Upload, X } from 'lucide-react';
 import { useStore } from '../../context/StoreContext';
 import { uploadImageToSupabase } from '../../lib/dbMappers';
-import { readFileAsCompressedDataUrl, saveImageToDB } from '../../lib/storage';
 import type { Product, ProductColor } from '../../types';
 import { SmartImage } from '../SmartImage';
 
@@ -66,25 +65,41 @@ export const ProductEditorModal: React.FC<ProductEditorModalProps> = ({
     setUploading(true);
     try {
       const refs: string[] = [];
+      let failed = 0;
       for (const file of Array.from(files)) {
         if (!file.type.startsWith('image/')) continue;
         try {
           const publicUrl = await uploadImageToSupabase(file, 'products');
           refs.push(publicUrl);
-        } catch {
-          const dataUrl = await readFileAsCompressedDataUrl(file, 1200);
-          const ref = await saveImageToDB(dataUrl);
-          refs.push(ref);
+        } catch (err) {
+          failed += 1;
+          notify(
+            err instanceof Error
+              ? err.message
+              : isAr
+                ? 'فشل رفع الصورة إلى السحابة'
+                : 'Cloud upload failed',
+            'error'
+          );
         }
       }
-      setImages((prev) => [...prev, ...refs]);
-      notify(isAr ? `تم رفع ${refs.length} صورة بنجاح` : `Uploaded ${refs.length} image(s)`, 'success');
-    } catch {
-      notify(isAr ? 'حدث خطأ أثناء رفع الصورة' : 'Image upload failed', 'error');
+      if (refs.length > 0) {
+        setImages((prev) => [...prev, ...refs]);
+        notify(
+          isAr
+            ? `تم رفع ${refs.length} صورة سحابياً وستظهر لكل العملاء!`
+            : `Uploaded ${refs.length} cloud image(s)!`,
+          'success'
+        );
+      } else if (failed > 0 && refs.length === 0) {
+        // Error already toasted above
+      }
     } finally {
       setUploading(false);
     }
   };
+
+  const hasLocalOnlyImages = images.some((im) => im.startsWith('idb:'));
 
   const addColor = () => {
     if (!colorName.trim()) return;
@@ -218,6 +233,14 @@ export const ProductEditorModal: React.FC<ProductEditorModalProps> = ({
                 <span>{isAr ? 'إضافة' : 'Add'}</span>
               </button>
             </div>
+
+            {hasLocalOnlyImages && (
+              <div className="rounded-xl border border-amber-500/45 bg-amber-500/10 p-3 text-xs text-amber-200 leading-relaxed">
+                {isAr
+                  ? 'تنبيه: بعض الصور الحالية محفوظة محلياً فقط ولا تظهر للعملاء. احذفها وأعد رفعها الآن ليتم حفظها سحابياً على Supabase وتظهر للجميع.'
+                  : 'Warning: some images are local-only (idb:) and invisible to customers. Remove and re-upload them now to store them in the cloud.'}
+              </div>
+            )}
 
             {images.length > 0 && (
               <div className="grid grid-cols-4 gap-2.5 sm:grid-cols-6">

@@ -359,16 +359,17 @@ export const AdminPanel: React.FC = () => {
 
   const handleAssetUpload = async (file: File | undefined, key: 'logoImage' | 'heroImage') => {
     if (!file) return;
-    let ref = '';
     try {
-      ref = await uploadImageToSupabase(file, key === 'logoImage' ? 'branding' : 'hero');
-    } catch {
-      const dataUrl = await readFileAsCompressedDataUrl(file, key === 'logoImage' ? 600 : 1600);
-      ref = await saveImageToDB(dataUrl);
+      const ref = await uploadImageToSupabase(file, key === 'logoImage' ? 'branding' : 'hero');
+      setSettingsDraft((prev) => ({ ...prev, [key]: ref }));
+      updateSettings({ [key]: ref });
+      notify(isAr ? 'تم رفع وتحديث الصورة سحابياً لكل العملاء!' : 'Image uploaded live!', 'success');
+    } catch (err) {
+      notify(
+        err instanceof Error ? err.message : isAr ? 'فشل رفع الصورة إلى السحابة' : 'Upload failed',
+        'error'
+      );
     }
-    setSettingsDraft((prev) => ({ ...prev, [key]: ref }));
-    updateSettings({ [key]: ref });
-    notify(isAr ? 'تم رفع وتحديث الصورة سحابياً!' : 'Image uploaded live!', 'success');
   };
 
   const closeAdmin = () => {
@@ -983,6 +984,13 @@ export const AdminPanel: React.FC = () => {
                                   ? 'بدون سعر'
                                   : 'No price yet'}
                             </p>
+                            {p.images.some((im) => im.startsWith('idb:')) && (
+                              <p className="mt-1 rounded bg-amber-500/15 px-2 py-0.5 text-[10px] font-semibold text-amber-300">
+                                {isAr
+                                  ? 'صور محلية فقط — اضغط تعديل وأعد رفع الصور'
+                                  : 'Local-only images — re-upload in Edit'}
+                              </p>
+                            )}
                           </div>
 
                           <div className="flex items-center gap-1.5 pt-2">
