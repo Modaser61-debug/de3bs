@@ -1,6 +1,7 @@
 import React from 'react';
-import { Bell, Copy, Megaphone, Sparkles, Tag, X } from 'lucide-react';
+import { Bell, Copy, Megaphone, Sparkles, Tag, Users, X } from 'lucide-react';
 import { useStore } from '../context/StoreContext';
+import { isRealWhatsAppGroupUrl } from '../lib/storage';
 
 export const OffersAndAlertsModal: React.FC = () => {
   const { data, lang, alertsOpen, setAlertsOpen, notify } = useStore();
@@ -10,6 +11,8 @@ export const OffersAndAlertsModal: React.FC = () => {
 
   const activeOffers = data.offers.filter((o) => o.active);
   const activeAlerts = data.publicAlerts.filter((a) => a.active);
+  const hasGroupUrl = isRealWhatsAppGroupUrl(data.settings.whatsappGroupUrl);
+  const groupUrl = hasGroupUrl ? data.settings.whatsappGroupUrl.trim() : '';
 
   const tagStyles = {
     offer: { ar: 'عرض خاص', en: 'OFFER', cls: 'bg-[#f7d825] text-[#050505]' },
@@ -53,6 +56,30 @@ export const OffersAndAlertsModal: React.FC = () => {
         </div>
 
         <div className="flex-1 overflow-y-auto p-5 space-y-6">
+          {hasGroupUrl && (
+            <a
+              href={groupUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="flex items-center justify-between gap-3 rounded-2xl border border-[#25d366]/45 bg-[#0e1912] px-4 py-3.5 text-[#4be384] transition hover:bg-[#13261a]"
+            >
+              <div className="flex items-center gap-2.5">
+                <Users className="h-5 w-5 shrink-0" />
+                <div>
+                  <p className="text-xs font-bold text-white">
+                    {isAr ? 'اشترك في جروب واتساب لمتابعة الجديد' : 'Join WhatsApp Follow Group'}
+                  </p>
+                  <p className="text-[11px] text-[#9ecfb0]">
+                    {isAr ? 'كل العروض والإصدارات الجديدة أول بأول' : 'Get live drops & exclusive offers'}
+                  </p>
+                </div>
+              </div>
+              <span className="rounded-full bg-[#25d366] px-3 py-1 text-[10px] font-bold text-[#050505] shrink-0">
+                {isAr ? 'انضمام' : 'Join'}
+              </span>
+            </a>
+          )}
+
           {/* Active Offers */}
           <div className="space-y-3">
             <h4 className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-[#e5c35b]">

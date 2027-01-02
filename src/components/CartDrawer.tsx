@@ -10,7 +10,7 @@ import {
 } from 'lucide-react';
 import { useStore } from '../context/StoreContext';
 import { EGYPT_GOVERNORATES, TEXT } from '../lib/i18n';
-import { buildWhatsAppOrderUrl, formatMoney, openWhatsAppDestination, shouldShowPrice } from '../lib/storage';
+import { buildWhatsAppOrderUrl, formatMoney, isRealWhatsAppGroupUrl, openWhatsAppDestination, shouldShowPrice } from '../lib/storage';
 import { SmartImage } from './SmartImage';
 
 export const CartDrawer: React.FC = () => {
@@ -38,7 +38,8 @@ export const CartDrawer: React.FC = () => {
   const [notes, setNotes] = useState('');
   const [lastOrderNum, setLastOrderNum] = useState('');
   const [lastOrderMsg, setLastOrderMsg] = useState('');
-  const [lastMode, setLastMode] = useState<'group' | 'number'>('group');
+  const hasGroupUrl = isRealWhatsAppGroupUrl(settings.whatsappGroupUrl);
+  const groupUrl = hasGroupUrl ? settings.whatsappGroupUrl.trim() : '';
 
   const enrichedItems = useMemo(() => {
     return cart
@@ -138,18 +139,8 @@ export const CartDrawer: React.FC = () => {
     setLastOrderMsg(msg);
     clearCart();
     setStep('done');
-    openWhatsAppDestination(settings, msg).then((res) => {
-      setLastMode(res.mode);
-      if (res.mode === 'group' && res.copied) {
-        notify(
-          lang === 'ar'
-            ? `تم حفظ الطلب #${order.orderNumber} ونسخ الرسالة! الصقها في جروب الواتساب`
-            : `Order #${order.orderNumber} saved & copied! Paste it in the WhatsApp group`,
-          'success'
-        );
-      } else {
-        notify(`${t.orderSaved} ${order.orderNumber}`, 'success');
-      }
+    openWhatsAppDestination(settings, msg).then(() => {
+      notify(`${t.orderSaved} ${order.orderNumber}`, 'success');
     });
   };
 
@@ -211,13 +202,9 @@ export const CartDrawer: React.FC = () => {
               </h4>
               <p className="font-mono text-xs text-[var(--text-accent)]">#{lastOrderNum}</p>
               <p className="max-w-xs text-xs leading-relaxed text-[var(--text-secondary)]">
-                {lastMode === 'group'
-                  ? lang === 'ar'
-                    ? 'تم إرسال إشعار فوري للأدمن ونسخ تفاصيل طلبك للحافظة. افتح جروب الواتساب واعمل Paste وإرسال عشان نأكدلك الحجز!'
-                    : 'Admin notified live and order copied to clipboard. Paste it in the WhatsApp group to confirm!'
-                  : lang === 'ar'
-                    ? 'تم تسجيل طلبك في لوحة الإدارة وفتح محادثة واتساب لتأكيد التوصيل والسعر النهائي.'
-                    : 'Your order has been logged and WhatsApp opened to finalize delivery details.'}
+                {lang === 'ar'
+                  ? 'تم تسجيل طلبك في لوحة الإدارة وفتح محادثة واتساب الحجز لتأكيد التوصيل والسعر النهائي.'
+                  : 'Your order has been logged and WhatsApp opened to finalize delivery details.'}
               </p>
               {lastOrderMsg && (
                 <div className="flex w-full flex-col gap-2">
@@ -230,6 +217,16 @@ export const CartDrawer: React.FC = () => {
                     <MessageCircle className="h-4 w-4" />
                     <span>{lang === 'ar' ? 'فتح واتساب وإرسال الطلب' : 'Open WhatsApp & Send Order'}</span>
                   </a>
+                  {hasGroupUrl && (
+                    <a
+                      href={groupUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="rounded-full border border-[#25d366]/55 bg-[#0e1c13] px-5 py-2 text-xs font-bold text-[#4be384] hover:bg-[#25d366] hover:text-[#050505]"
+                    >
+                      {lang === 'ar' ? 'اشترك في جروب واتساب لمتابعة الجديد' : 'Join WhatsApp Follow Group'}
+                    </a>
+                  )}
                   <button
                     type="button"
                     onClick={() => {

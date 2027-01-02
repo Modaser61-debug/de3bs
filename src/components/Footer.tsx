@@ -1,8 +1,8 @@
 import React, { useState } from 'react';
-import { ArrowLeft, ArrowRight, Bell, ExternalLink, Instagram, MapPin, MessageCircle, Truck } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Bell, ExternalLink, Instagram, MapPin, MessageCircle, Truck, Users } from 'lucide-react';
 import { useStore } from '../context/StoreContext';
 import { TEXT } from '../lib/i18n';
-import { openWhatsAppDestination, sanitizeExternalUrl } from '../lib/storage';
+import { isRealWhatsAppGroupUrl, openWhatsAppDestination, sanitizeExternalUrl } from '../lib/storage';
 import { BrandLogo } from './BrandLogo';
 
 export const Footer: React.FC = () => {
@@ -37,6 +37,8 @@ export const Footer: React.FC = () => {
 
   const instaUrl = sanitizeExternalUrl(settings.instagramUrl);
   const tiktokUrl = sanitizeExternalUrl(settings.tiktokUrl);
+  const hasGroupUrl = isRealWhatsAppGroupUrl(settings.whatsappGroupUrl);
+  const groupUrl = hasGroupUrl ? settings.whatsappGroupUrl.trim() : '';
 
   return (
     <footer className="relative z-10 border-t border-[var(--border-subtle)] bg-[var(--bg-surface)] pt-14 pb-10">
@@ -99,12 +101,29 @@ export const Footer: React.FC = () => {
                     : `Hello ${settings.brandName} 👋 I have a question.`
                 )
               }
-              aria-label="WhatsApp"
+              title={isAr ? 'واتساب للحجز والطلبات' : 'WhatsApp Orders'}
+              aria-label="WhatsApp Orders"
               className="flex h-9 w-9 items-center justify-center rounded-full border border-[var(--border-subtle)] text-[var(--text-accent)] transition hover:border-[var(--accent)]"
             >
               <MessageCircle className="h-4 w-4" />
             </button>
           </div>
+
+          {hasGroupUrl && (
+            <div className="pt-2">
+              <a
+                href={groupUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-2 rounded-full border border-[#25d366]/60 bg-[#0d1f14] px-5 py-2.5 text-xs font-bold text-[#4be384] transition hover:bg-[#25d366] hover:text-[#050505]"
+              >
+                <Users className="h-4 w-4" />
+                <span>
+                  {isAr ? 'اشترك في جروب واتساب لمتابعة الجديد' : 'Join WhatsApp Group'}
+                </span>
+              </a>
+            </div>
+          )}
         </div>
 
         <div className="luxury-divider mb-12" />

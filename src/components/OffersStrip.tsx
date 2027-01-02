@@ -1,14 +1,17 @@
 import React from 'react';
-import { Bell, Copy, Sparkles, Tag, Truck } from 'lucide-react';
+import { Bell, Copy, Sparkles, Tag, Truck, Users } from 'lucide-react';
 import { useStore } from '../context/StoreContext';
+import { isRealWhatsAppGroupUrl } from '../lib/storage';
 
 export const OffersStrip: React.FC = () => {
   const { data, lang, setAlertsOpen, setTrackingOpen, notify } = useStore();
   const isAr = lang === 'ar';
   const activeOffers = data.offers.filter((o) => o.active);
   const activeAlerts = data.publicAlerts.filter((a) => a.active);
+  const hasGroupUrl = isRealWhatsAppGroupUrl(data.settings.whatsappGroupUrl);
+  const groupUrl = hasGroupUrl ? data.settings.whatsappGroupUrl.trim() : '';
 
-  if (activeOffers.length === 0 && activeAlerts.length === 0) return null;
+  if (activeOffers.length === 0 && activeAlerts.length === 0 && !hasGroupUrl) return null;
 
   return (
     <section
@@ -28,6 +31,17 @@ export const OffersStrip: React.FC = () => {
           </div>
 
           <div className="flex flex-wrap gap-2">
+            {hasGroupUrl && (
+              <a
+                href={groupUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1.5 rounded-full border border-[#25d366]/60 bg-[#0d1f14] px-4 py-2 text-xs font-bold text-[#4be384] transition hover:bg-[#25d366] hover:text-[#050505]"
+              >
+                <Users className="h-3.5 w-3.5" />
+                <span>{isAr ? 'اشترك في جروب واتساب' : 'Join Group'}</span>
+              </a>
+            )}
             <button
               type="button"
               onClick={() => setTrackingOpen(true)}
@@ -47,6 +61,7 @@ export const OffersStrip: React.FC = () => {
           </div>
         </div>
 
+        {(activeOffers.length > 0 || activeAlerts.length > 0) && (
         <div className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-3">
           {activeOffers.slice(0, 2).map((offer) => (
             <div
@@ -105,6 +120,7 @@ export const OffersStrip: React.FC = () => {
             </button>
           ))}
         </div>
+        )}
       </div>
     </section>
   );

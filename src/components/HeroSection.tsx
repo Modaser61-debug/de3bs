@@ -1,7 +1,8 @@
 import React from 'react';
-import { ArrowDown, ArrowLeft, ArrowRight, Sparkles } from 'lucide-react';
+import { ArrowDown, ArrowLeft, ArrowRight, Sparkles, Users } from 'lucide-react';
 import { useStore } from '../context/StoreContext';
 import { TEXT } from '../lib/i18n';
+import { isRealWhatsAppGroupUrl } from '../lib/storage';
 import { ChromeDe3bsMark } from './BrandLogo';
 import { SmartImage } from './SmartImage';
 
@@ -10,6 +11,8 @@ export const HeroSection: React.FC = () => {
   const t = TEXT[lang];
   const { settings } = data;
   const Arrow = lang === 'ar' ? ArrowLeft : ArrowRight;
+  const hasGroupUrl = isRealWhatsAppGroupUrl(settings.whatsappGroupUrl);
+  const groupUrl = hasGroupUrl ? settings.whatsappGroupUrl.trim() : '';
 
   const scrollToCatalog = (catId = 'all') => {
     setSelectedCategoryId(catId);
@@ -41,7 +44,7 @@ export const HeroSection: React.FC = () => {
           aria-hidden="true"
           className="pointer-events-none absolute inset-0 z-[2] flex items-center justify-center overflow-hidden"
         >
-          <div className="opacity-[0.16]">
+          <div className="opacity-[0.1]">
             <ChromeDe3bsMark
               text={settings.brandName || 'De3bs'}
               widthClass="w-[95vw] sm:w-[75vw] max-w-[980px]"
@@ -98,6 +101,20 @@ export const HeroSection: React.FC = () => {
               >
                 <span>{t.newDrops}</span>
               </button>
+
+              {hasGroupUrl && (
+                <a
+                  href={groupUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-2 rounded-full border border-[#25d366]/65 bg-[#0d1f14]/85 px-5 py-3.5 text-xs sm:text-sm font-bold text-[#4be384] backdrop-blur-sm transition hover:bg-[#25d366] hover:text-[#050505]"
+                >
+                  <Users className="h-4 w-4 shrink-0" />
+                  <span>
+                    {lang === 'ar' ? 'اشترك في جروب واتساب لمتابعة الجديد' : 'Join WhatsApp Group'}
+                  </span>
+                </a>
+              )}
             </div>
           </div>
         </div>

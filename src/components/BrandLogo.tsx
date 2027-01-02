@@ -11,9 +11,226 @@ interface BrandLogoProps {
   className?: string;
 }
 
+interface ChromeSvgFaceProps {
+  text: string;
+  faceId: string;
+  showSheen: boolean;
+}
+
+const ChromeSvgFace: React.FC<ChromeSvgFaceProps> = ({ text, faceId, showSheen }) => {
+  const faceGradId = `de3bs-face-${faceId}`;
+  const bevelOuterId = `de3bs-bevel-out-${faceId}`;
+  const bevelInnerId = `de3bs-bevel-in-${faceId}`;
+  const depthGradId = `de3bs-depth-${faceId}`;
+  const sheenId = `de3bs-sheen-${faceId}`;
+  const clipId = `de3bs-clip-${faceId}`;
+
+  const textTransform = 'skewX(-9) translate(16, 0)';
+  const fontFamily = "'Metal Mania', 'Unbounded', sans-serif";
+
+  return (
+    <svg
+      viewBox="0 0 420 132"
+      className="block w-full h-auto overflow-visible"
+      shapeRendering="geometricPrecision"
+      textRendering="geometricPrecision"
+      role="img"
+      aria-label={text}
+    >
+      <defs>
+        {/* High-contrast liquid-chrome horizon gradient */}
+        <linearGradient id={faceGradId} x1="0%" y1="0%" x2="0%" y2="100%">
+          <stop offset="0%" stopColor="#ffffff" />
+          <stop offset="16%" stopColor="#e8f1fb" />
+          <stop offset="30%" stopColor="#b2c5db" />
+          <stop offset="44%" stopColor="#7287a1" />
+          <stop offset="50%" stopColor="#f8fbff" />
+          <stop offset="54%" stopColor="#ffffff" />
+          <stop offset="59%" stopColor="#324154" />
+          <stop offset="68%" stopColor="#6f859e" />
+          <stop offset="82%" stopColor="#c5d4e5" />
+          <stop offset="93%" stopColor="#eaf2fb" />
+          <stop offset="100%" stopColor="#46586e" />
+        </linearGradient>
+
+        {/* Crisp outer metallic rim */}
+        <linearGradient id={bevelOuterId} x1="0%" y1="0%" x2="100%" y2="100%">
+          <stop offset="0%" stopColor="#090d13" />
+          <stop offset="22%" stopColor="#263344" />
+          <stop offset="44%" stopColor="#dbe8f7" />
+          <stop offset="58%" stopColor="#1c2633" />
+          <stop offset="78%" stopColor="#8ba2bc" />
+          <stop offset="100%" stopColor="#070a0f" />
+        </linearGradient>
+
+        {/* Razor-thin bright inner edge bevel */}
+        <linearGradient id={bevelInnerId} x1="0%" y1="0%" x2="0%" y2="100%">
+          <stop offset="0%" stopColor="#ffffff" stopOpacity="0.98" />
+          <stop offset="48%" stopColor="#a7bed6" stopOpacity="0.7" />
+          <stop offset="56%" stopColor="#0d141d" stopOpacity="0.9" />
+          <stop offset="100%" stopColor="#e6f0fb" stopOpacity="0.92" />
+        </linearGradient>
+
+        {/* Deep 3D steel extrusion */}
+        <linearGradient id={depthGradId} x1="0%" y1="0%" x2="0%" y2="100%">
+          <stop offset="0%" stopColor="#1b2430" />
+          <stop offset="50%" stopColor="#0c1118" />
+          <stop offset="100%" stopColor="#05070a" />
+        </linearGradient>
+
+        {/* Specular light sweep */}
+        <linearGradient id={sheenId} x1="0%" y1="0%" x2="100%" y2="0%">
+          <stop offset="0%" stopColor="#ffffff" stopOpacity="0" />
+          <stop offset="38%" stopColor="#ffffff" stopOpacity="0" />
+          <stop offset="50%" stopColor="#ffffff" stopOpacity="0.92" />
+          <stop offset="62%" stopColor="#cfe5ff" stopOpacity="0" />
+          <stop offset="100%" stopColor="#ffffff" stopOpacity="0" />
+        </linearGradient>
+
+        <clipPath id={clipId}>
+          <text
+            x="210"
+            y="95"
+            textAnchor="middle"
+            fontFamily={fontFamily}
+            fontSize="94"
+            letterSpacing="2"
+            transform={textTransform}
+          >
+            {text}
+          </text>
+        </clipPath>
+      </defs>
+
+      {/* Layer 1: Hard contact extrusion shadow (sharp, no blurry SVG filter) */}
+      <text
+        x="210"
+        y="102"
+        textAnchor="middle"
+        fontFamily={fontFamily}
+        fontSize="94"
+        letterSpacing="2"
+        fill="#030406"
+        stroke="#030406"
+        strokeWidth="15"
+        strokeLinejoin="round"
+        paintOrder="stroke fill"
+        opacity="0.72"
+        transform={textTransform}
+      >
+        {text}
+      </text>
+
+      {/* Layer 2: Solid titanium 3D extrusion step */}
+      <text
+        x="210"
+        y="99"
+        textAnchor="middle"
+        fontFamily={fontFamily}
+        fontSize="94"
+        letterSpacing="2"
+        fill={`url(#${depthGradId})`}
+        stroke="#0a0f16"
+        strokeWidth="13"
+        strokeLinejoin="round"
+        paintOrder="stroke fill"
+        transform={textTransform}
+      >
+        {text}
+      </text>
+
+      {/* Layer 3: Sculpted metallic outer bevel */}
+      <text
+        x="210"
+        y="96"
+        textAnchor="middle"
+        fontFamily={fontFamily}
+        fontSize="94"
+        letterSpacing="2"
+        fill="#0e141c"
+        stroke={`url(#${bevelOuterId})`}
+        strokeWidth="9.5"
+        strokeLinejoin="round"
+        paintOrder="stroke fill"
+        transform={textTransform}
+      >
+        {text}
+      </text>
+
+      {/* Layer 4: Thin dark recess outline for razor contrast */}
+      <text
+        x="210"
+        y="95"
+        textAnchor="middle"
+        fontFamily={fontFamily}
+        fontSize="94"
+        letterSpacing="2"
+        fill="none"
+        stroke="#070a0f"
+        strokeWidth="4.2"
+        strokeLinejoin="round"
+        transform={textTransform}
+      >
+        {text}
+      </text>
+
+      {/* Layer 5: Primary liquid-chrome face with bright rim bevel */}
+      <text
+        x="210"
+        y="95"
+        textAnchor="middle"
+        fontFamily={fontFamily}
+        fontSize="94"
+        letterSpacing="2"
+        fill={`url(#${faceGradId})`}
+        stroke={`url(#${bevelInnerId})`}
+        strokeWidth="1.5"
+        strokeLinejoin="round"
+        paintOrder="stroke fill"
+        transform={textTransform}
+      >
+        {text}
+      </text>
+
+      {/* Layer 6: Ultra-crisp top hairline specular highlight */}
+      <text
+        x="210"
+        y="94.2"
+        textAnchor="middle"
+        fontFamily={fontFamily}
+        fontSize="94"
+        letterSpacing="2"
+        fill="none"
+        stroke="#ffffff"
+        strokeWidth="0.65"
+        strokeLinejoin="round"
+        opacity="0.72"
+        transform={textTransform}
+      >
+        {text}
+      </text>
+
+      {/* Layer 7: Sweeping specular sheen */}
+      {showSheen && (
+        <g clipPath={`url(#${clipId})`}>
+          <rect
+            x="-130"
+            y="0"
+            width="160"
+            height="132"
+            fill={`url(#${sheenId})`}
+            className="animate-chrome-sheen"
+          />
+        </g>
+      )}
+    </svg>
+  );
+};
+
 /**
- * Custom liquid-chrome Y2K/streetwear De3bs logo with smooth 3D 360° orbit rotation
- * and moving specular metallic sheen.
+ * Studio-grade double-sided liquid-chrome 3D De3bs wordmark.
+ * Back face is pre-rotated 180° with backface-visibility: hidden so
+ * De3bs ALWAYS reads forward correctly during full 360° rotation.
  */
 export const ChromeDe3bsMark: React.FC<{
   text?: string;
@@ -30,13 +247,12 @@ export const ChromeDe3bsMark: React.FC<{
   opacityClass = 'opacity-100',
   idSuffix = 'hdr',
 }) => {
-  const gradId = `de3bs-chrome-grad-${idSuffix}`;
-  const strokeId = `de3bs-chrome-stroke-${idSuffix}`;
-  const sheenId = `de3bs-chrome-sheen-${idSuffix}`;
-  const clipId = `de3bs-chrome-clip-${idSuffix}`;
-  const shadowId = `de3bs-chrome-shadow-${idSuffix}`;
-
   const effectiveMode: LogoSpinMode = spinMode ?? (animated ? 'spin-header' : 'none');
+  const isSpinning =
+    effectiveMode === 'spin-hero' ||
+    effectiveMode === 'spin-header' ||
+    effectiveMode === 'spin-bg';
+
   const animClass =
     effectiveMode === 'spin-hero'
       ? 'animate-chrome-spin-360'
@@ -48,125 +264,64 @@ export const ChromeDe3bsMark: React.FC<{
             ? 'animate-chrome-float'
             : '';
 
+  const showSheen = effectiveMode !== 'none' && effectiveMode !== 'spin-bg';
+  const stageGlowCls =
+    effectiveMode === 'spin-hero'
+      ? 'chrome-3d-stage-hero'
+      : effectiveMode === 'spin-header'
+        ? 'chrome-3d-stage-header'
+        : '';
+
   return (
-    <span className={`chrome-3d-stage relative inline-flex items-center justify-center select-none ${widthClass} ${opacityClass}`} dir="ltr">
-      <span className={`inline-flex w-full items-center justify-center ${animClass}`}>
-        <svg
-          viewBox="0 0 360 116"
-          className="w-full h-auto overflow-visible"
-          role="img"
-          aria-label={text}
-        >
-          <defs>
-            <linearGradient id={gradId} x1="0%" y1="0%" x2="0%" y2="100%">
-              <stop offset="0%" stopColor="#ffffff" />
-              <stop offset="18%" stopColor="#dde7f3" />
-              <stop offset="36%" stopColor="#94a5b8" />
-              <stop offset="50%" stopColor="#f4f8fc" />
-              <stop offset="62%" stopColor="#5c6c80" />
-              <stop offset="78%" stopColor="#a7b7ca" />
-              <stop offset="92%" stopColor="#dce5f0" />
-              <stop offset="100%" stopColor="#4c5a6b" />
-            </linearGradient>
+    <span
+      className={`chrome-3d-stage ${stageGlowCls} relative inline-flex items-center justify-center select-none ${widthClass} ${opacityClass}`}
+      dir="ltr"
+    >
+      <span className={`chrome-3d-flipper relative block w-full ${animClass}`}>
+        {/* Front face */}
+        <span className="chrome-3d-face chrome-3d-front block w-full">
+          <ChromeSvgFace text={text} faceId={`${idSuffix}-f`} showSheen={showSheen} />
+        </span>
 
-            <linearGradient id={strokeId} x1="0%" y1="0%" x2="100%" y2="100%">
-              <stop offset="0%" stopColor="#0f141c" />
-              <stop offset="35%" stopColor="#3c4959" />
-              <stop offset="50%" stopColor="#cfdbe8" />
-              <stop offset="70%" stopColor="#1b232e" />
-              <stop offset="100%" stopColor="#0a0e14" />
-            </linearGradient>
-
-            <linearGradient id={sheenId} x1="0%" y1="0%" x2="100%" y2="0%">
-              <stop offset="0%" stopColor="#ffffff" stopOpacity="0" />
-              <stop offset="44%" stopColor="#ffffff" stopOpacity="0" />
-              <stop offset="50%" stopColor="#ffffff" stopOpacity="0.98" />
-              <stop offset="56%" stopColor="#d8e9ff" stopOpacity="0" />
-              <stop offset="100%" stopColor="#ffffff" stopOpacity="0" />
-            </linearGradient>
-
-            <filter id={shadowId} x="-15%" y="-20%" width="130%" height="150%">
-              <feDropShadow dx="0" dy="4" stdDeviation="3.5" floodColor="#000000" floodOpacity="0.72" />
-              <feDropShadow dx="0" dy="0" stdDeviation="7" floodColor="#b7cce6" floodOpacity="0.28" />
-            </filter>
-
-            <clipPath id={clipId}>
-              <text
-                x="180"
-                y="84"
-                textAnchor="middle"
-                fontFamily="'Metal Mania', 'Unbounded', sans-serif"
-                fontSize="82"
-                letterSpacing="1"
-                transform="skewX(-8) translate(12, 0)"
+        {/* Back face (only needed when doing full 360° Y-rotation) */}
+        {isSpinning && (
+          <>
+            <span
+              aria-hidden="true"
+              className="chrome-3d-core pointer-events-none absolute inset-0 block w-full opacity-95"
+            >
+              <svg
+                viewBox="0 0 420 132"
+                className="block w-full h-auto overflow-visible"
+                shapeRendering="geometricPrecision"
               >
-                {text}
-              </text>
-            </clipPath>
-          </defs>
+                <text
+                  x="210"
+                  y="96"
+                  textAnchor="middle"
+                  fontFamily="'Metal Mania', 'Unbounded', sans-serif"
+                  fontSize="94"
+                  letterSpacing="2"
+                  fill="#0b1017"
+                  stroke="#324154"
+                  strokeWidth="10"
+                  strokeLinejoin="round"
+                  paintOrder="stroke fill"
+                  transform="skewX(-9) translate(16, 0)"
+                >
+                  {text}
+                </text>
+              </svg>
+            </span>
 
-          <g filter={`url(#${shadowId})`}>
-            <text
-              x="180"
-              y="88"
-              textAnchor="middle"
-              fontFamily="'Metal Mania', 'Unbounded', sans-serif"
-              fontSize="82"
-              letterSpacing="1"
-              fill="#141a23"
-              stroke="#06080c"
-              strokeWidth="12"
-              strokeLinejoin="round"
-              transform="skewX(-8) translate(12, 0)"
+            <span
+              aria-hidden="true"
+              className="chrome-3d-face chrome-3d-back pointer-events-none absolute inset-0 block w-full"
             >
-              {text}
-            </text>
-
-            <text
-              x="180"
-              y="84"
-              textAnchor="middle"
-              fontFamily="'Metal Mania', 'Unbounded', sans-serif"
-              fontSize="82"
-              letterSpacing="1"
-              fill="none"
-              stroke={`url(#${strokeId})`}
-              strokeWidth="9"
-              strokeLinejoin="round"
-              transform="skewX(-8) translate(12, 0)"
-            >
-              {text}
-            </text>
-
-            <text
-              x="180"
-              y="84"
-              textAnchor="middle"
-              fontFamily="'Metal Mania', 'Unbounded', sans-serif"
-              fontSize="82"
-              letterSpacing="1"
-              fill={`url(#${gradId})`}
-              stroke="#e8f1fa"
-              strokeWidth="0.9"
-              transform="skewX(-8) translate(12, 0)"
-            >
-              {text}
-            </text>
-
-            {effectiveMode !== 'none' && (
-              <g clipPath={`url(#${clipId})`}>
-                <rect
-                  x="-120"
-                  y="0"
-                  width="140"
-                  height="116"
-                  fill={`url(#${sheenId})`}
-                  className="animate-chrome-sheen"
-                />
-              </g>
-            )}
-          </g>
-        </svg>
+              <ChromeSvgFace text={text} faceId={`${idSuffix}-b`} showSheen={showSheen} />
+            </span>
+          </>
+        )}
       </span>
     </span>
   );
@@ -182,15 +337,15 @@ export const BrandLogo: React.FC<BrandLogoProps> = ({
   const { brandName, logoImage } = data.settings;
 
   const heightCls =
-    size === 'sm' ? 'h-8' : size === 'lg' ? 'h-14' : size === 'xl' ? 'h-20' : 'h-10';
+    size === 'sm' ? 'h-8' : size === 'lg' ? 'h-14' : size === 'xl' ? 'h-20' : 'h-11';
   const widthCls =
     size === 'sm'
       ? 'w-24 sm:w-28'
       : size === 'lg'
-        ? 'w-44 sm:w-52'
+        ? 'w-48 sm:w-56'
         : size === 'xl'
-          ? 'w-60 sm:w-72'
-          : 'w-28 sm:w-36';
+          ? 'w-64 sm:w-80'
+          : 'w-32 sm:w-40';
 
   if (logoImage) {
     return (

@@ -1,8 +1,8 @@
 import React from 'react';
-import { Bell, ChevronLeft, ChevronRight, Globe, Instagram, MessageCircle, Truck, X } from 'lucide-react';
+import { Bell, ChevronLeft, ChevronRight, Globe, Instagram, MessageCircle, Truck, Users, X } from 'lucide-react';
 import { useStore } from '../context/StoreContext';
 import { TEXT } from '../lib/i18n';
-import { openWhatsAppDestination, sanitizeExternalUrl } from '../lib/storage';
+import { isRealWhatsAppGroupUrl, openWhatsAppDestination, sanitizeExternalUrl } from '../lib/storage';
 import { BrandLogo } from './BrandLogo';
 
 export const NavDrawer: React.FC = () => {
@@ -33,6 +33,8 @@ export const NavDrawer: React.FC = () => {
   };
 
   const insta = sanitizeExternalUrl(data.settings.instagramUrl);
+  const hasGroupUrl = isRealWhatsAppGroupUrl(data.settings.whatsappGroupUrl);
+  const groupUrl = hasGroupUrl ? data.settings.whatsappGroupUrl.trim() : '';
 
   return (
     <div className="fixed inset-0 z-50 flex">
@@ -174,6 +176,19 @@ export const NavDrawer: React.FC = () => {
         </nav>
 
         <div className="space-y-3 border-t border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5">
+          {hasGroupUrl && (
+            <a
+              href={groupUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              onClick={() => setMenuOpen(false)}
+              className="flex w-full items-center justify-center gap-2 rounded-lg border border-[#25d366]/55 bg-[#0e1c13] px-3 py-2.5 text-xs font-bold text-[#4be384] transition hover:bg-[#25d366] hover:text-[#050505]"
+            >
+              <Users className="h-3.5 w-3.5" />
+              <span>{isAr ? 'اشترك في جروب واتساب لمتابعة الجديد' : 'Join WhatsApp Group'}</span>
+            </a>
+          )}
+
           <div className="flex items-center gap-2">
             <button
               type="button"
@@ -197,7 +212,7 @@ export const NavDrawer: React.FC = () => {
               className="flex flex-1 items-center justify-center gap-2 rounded-lg bg-[#25d366] px-3 py-2.5 text-xs font-bold text-[#050505] transition hover:brightness-105"
             >
               <MessageCircle className="h-3.5 w-3.5" />
-              <span>{isAr ? 'واتساب' : 'WhatsApp'}</span>
+              <span>{isAr ? 'واتساب الحجز' : 'Order WhatsApp'}</span>
             </button>
           </div>
 

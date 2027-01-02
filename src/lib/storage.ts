@@ -207,33 +207,9 @@ export async function openWhatsAppDestination(
   settings: { whatsappMode?: 'group' | 'number'; whatsappGroupUrl?: string; whatsappNumber?: string },
   message: string
 ): Promise<{ mode: 'group' | 'number'; copied: boolean; url: string }> {
-  const useGroup =
-    settings.whatsappMode !== 'number' && isRealWhatsAppGroupUrl(settings.whatsappGroupUrl);
-
-  if (useGroup) {
-    const url = settings.whatsappGroupUrl!.trim();
-    // Copy asynchronously without blocking the user gesture popup!
-    let copied = false;
-    try {
-      if (navigator.clipboard?.writeText) {
-        await Promise.race([
-          navigator.clipboard.writeText(message),
-          new Promise((_, rej) => setTimeout(rej, 250)),
-        ]);
-        copied = true;
-      }
-    } catch {
-      copied = false;
-    }
-    const win = window.open(url, '_blank', 'noopener,noreferrer');
-    if (!win) {
-      // Fallback for strict mobile/WhatsApp in-app browsers that block popups
-      window.location.href = url;
-    }
-    return { mode: 'group', copied, url };
-  }
-
-  // Open wa.me synchronously inside user gesture so WhatsApp Business opens immediately!
+  // Booking, orders, product inquiries, and exchange requests ALWAYS go directly
+  // to the configured WhatsApp booking number. The follow group URL is rendered as
+  // a separate subscribe button across the storefront.
   const url = buildWhatsAppOrderUrl(settings.whatsappNumber || '201090063687', message);
   const win = window.open(url, '_blank', 'noopener,noreferrer');
   if (!win) {

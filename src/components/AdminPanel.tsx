@@ -24,6 +24,7 @@ import {
   Trash2,
   Truck,
   Upload,
+  Users,
   X,
 } from 'lucide-react';
 import { useStore } from '../context/StoreContext';
@@ -33,6 +34,7 @@ import {
   exportStoreBackup,
   formatMoney,
   importStoreBackup,
+  isRealWhatsAppGroupUrl,
   readFileAsCompressedDataUrl,
   saveImageToDB,
 } from '../lib/storage';
@@ -94,8 +96,7 @@ export const AdminPanel: React.FC = () => {
   const [newCatEn, setNewCatEn] = useState('');
   const [settingsDraft, setSettingsDraft] = useState<StoreSettings>(data.settings);
 
-  // Quick WhatsApp control state
-  const [quickWaMode, setQuickWaMode] = useState<'group' | 'number'>(data.settings.whatsappMode || 'group');
+  // Dual WhatsApp control state (booking number + follow group URL)
   const [quickGroupUrl, setQuickGroupUrl] = useState(data.settings.whatsappGroupUrl || '');
   const [quickWaNumber, setQuickWaNumber] = useState(data.settings.whatsappNumber || '');
 
@@ -348,7 +349,6 @@ export const AdminPanel: React.FC = () => {
       const restored = await importStoreBackup(txt);
       replaceAllData(restored);
       setSettingsDraft(restored.settings);
-      setQuickWaMode(restored.settings.whatsappMode || 'group');
       setQuickGroupUrl(restored.settings.whatsappGroupUrl || '');
       setQuickWaNumber(restored.settings.whatsappNumber || '');
       notify(isAr ? 'تم استعادة النسخة الاحتياطية بنجاح!' : 'Backup restored!', 'success');
@@ -497,79 +497,90 @@ export const AdminPanel: React.FC = () => {
                   ))}
                 </div>
 
-                {/* Quick WhatsApp Mode Control: Group Link OR Direct Number */}
+                {/* Dual WhatsApp Control: Separate Booking Number + Follow Group */}
                 <div className="rounded-2xl border border-[#25d366]/35 bg-[#0e1511] p-5 space-y-4">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex items-center gap-2 text-[#4be384]">
                       <Link2 className="h-4 w-4" />
                       <h3 className="text-sm font-bold">
-                        {isAr ? 'التحكم في التواصل (جروب واتساب أو رقم مباشر)' : 'WhatsApp Contact Control'}
+                        {isAr
+                          ? 'إعدادات واتساب (رقم الحجز والطلبات + جروب المتابعة)'
+                          : 'WhatsApp Control (Booking Number + Follow Group)'}
                       </h3>
                     </div>
-                    <span className="rounded-full bg-[#25d366]/20 px-2.5 py-0.5 text-[10px] font-bold text-[#4be384]">
-                      {quickWaMode === 'number'
+                    <span
+                      className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold ${
+                        isRealWhatsAppGroupUrl(quickGroupUrl)
+                          ? 'bg-[#25d366]/20 text-[#4be384]'
+                          : 'bg-amber-500/20 text-amber-300'
+                      }`}
+                    >
+                      {isRealWhatsAppGroupUrl(quickGroupUrl)
                         ? isAr
-                          ? 'النشط: رقم مباشر'
-                          : 'Active: Direct Number'
+                          ? 'زرار جروب المتابعة: مفعل'
+                          : 'Group Button: Live'
                         : isAr
-                          ? 'النشط: جروب واتساب'
-                          : 'Active: Group Link'}
+                          ? 'زرار الجروب: مخفي (أضف كود الدعوة)'
+                          : 'Group Button: Hidden'}
                     </span>
                   </div>
 
-                  <div className="grid grid-cols-2 gap-2">
-                    <button
-                      type="button"
-                      onClick={() => setQuickWaMode('group')}
-                      className={`rounded-xl border py-2.5 text-xs font-bold transition ${
-                        quickWaMode === 'group'
-                          ? 'border-[#25d366] bg-[#25d366] text-[#050505]'
-                          : 'border-white/15 bg-[#090d0a] text-[#d6d1c4]'
-                      }`}
-                    >
-                      {isAr ? 'جروب واتساب' : 'WhatsApp Group'}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setQuickWaMode('number')}
-                      className={`rounded-xl border py-2.5 text-xs font-bold transition ${
-                        quickWaMode === 'number'
-                          ? 'border-[#25d366] bg-[#25d366] text-[#050505]'
-                          : 'border-white/15 bg-[#090d0a] text-[#d6d1c4]'
-                      }`}
-                    >
-                      {isAr ? 'رقم واتساب مباشر' : 'Direct Number'}
-                    </button>
-                  </div>
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    <div className="space-y-1.5">
+                      <label className="flex items-center gap-1.5 text-xs font-bold text-white">
+                        <MessageCircle className="h-3.5 w-3.5 text-[#4be384]" />
+                        {isAr ? 'رقم واتساب للحجز والطلبات' : 'Booking / Orders WhatsApp'}
+                      </label>
+                      <input
+                        value={quickWaNumber}
+                        dir="ltr"
+                        onChange={(e) => setQuickWaNumber(e.target.value)}
+                        placeholder="2010XXXXXXXX"
+                        className="w-full rounded-xl border border-[#25d366]/35 bg-[#090d0a] px-3.5 py-2.5 font-mono text-xs text-white focus:border-[#25d366] focus:outline-none"
+                      />
+                      <p className="text-[10px] text-[#9ecfb0]">
+                        {isAr
+                          ? 'كل طلبات الشراء والاستفسارات بتتحول على الرقم ده مباشرة.'
+                          : 'All orders, inquiries & exchanges route directly to this number.'}
+                      </p>
+                    </div>
 
-                  {quickWaMode === 'group' ? (
-                    <input
-                      value={quickGroupUrl}
-                      dir="ltr"
-                      onChange={(e) => setQuickGroupUrl(e.target.value)}
-                      placeholder="https://chat.whatsapp.com/XXXXXXXXXXXX"
-                      className="w-full rounded-xl border border-[#25d366]/35 bg-[#090d0a] px-3.5 py-2.5 font-mono text-xs text-white focus:border-[#25d366] focus:outline-none"
-                    />
-                  ) : (
-                    <input
-                      value={quickWaNumber}
-                      dir="ltr"
-                      onChange={(e) => setQuickWaNumber(e.target.value)}
-                      placeholder="2010XXXXXXXX"
-                      className="w-full rounded-xl border border-[#25d366]/35 bg-[#090d0a] px-3.5 py-2.5 font-mono text-xs text-white focus:border-[#25d366] focus:outline-none"
-                    />
-                  )}
+                    <div className="space-y-1.5">
+                      <label className="flex items-center gap-1.5 text-xs font-bold text-white">
+                        <Users className="h-3.5 w-3.5 text-[#4be384]" />
+                        {isAr ? 'لينك جروب واتساب لمتابعة الجديد' : 'Follow Updates WhatsApp Group'}
+                      </label>
+                      <input
+                        value={quickGroupUrl}
+                        dir="ltr"
+                        onChange={(e) => setQuickGroupUrl(e.target.value)}
+                        placeholder="https://chat.whatsapp.com/XXXXXXXXXXXX"
+                        className="w-full rounded-xl border border-[#25d366]/35 bg-[#090d0a] px-3.5 py-2.5 font-mono text-xs text-white focus:border-[#25d366] focus:outline-none"
+                      />
+                      <p className="text-[10px] text-[#9ecfb0]">
+                        {isAr
+                          ? 'بيظهر زرار منفصل "اشترك في جروب واتساب لمتابعة الجديد" في الموقع.'
+                          : 'Shows a separate "Join WhatsApp Group" subscribe CTA across the store.'}
+                      </p>
+                    </div>
+                  </div>
 
                   <button
                     type="button"
                     onClick={() => {
                       updateSettings({
-                        whatsappMode: quickWaMode,
+                        whatsappMode: 'number',
                         whatsappGroupUrl: quickGroupUrl.trim(),
                         whatsappNumber: quickWaNumber.trim(),
                       });
+                      setSettingsDraft((s) => ({
+                        ...s,
+                        whatsappMode: 'number',
+                        whatsappGroupUrl: quickGroupUrl.trim(),
+                        whatsappNumber: quickWaNumber.trim(),
+                      }));
                       notify(
-                        isAr ? 'تم حفظ وتفعيل طريقة التواصل بنجاح!' : 'WhatsApp settings saved!',
+                        isAr ? 'تم حفظ رقم الحجز ولينك الجروب بنجاح!' : 'WhatsApp settings saved!',
                         'success'
                       );
                     }}
@@ -1190,56 +1201,37 @@ export const AdminPanel: React.FC = () => {
                   </button>
                 </form>
 
-                {/* WhatsApp Group & Number Settings */}
+                {/* Dual WhatsApp Booking Number & Follow Group Settings */}
                 <div className="rounded-2xl border border-[#25d366]/35 bg-[#0e1511] p-5 space-y-4">
-                  <h3 className="flex items-center gap-2 text-sm font-bold text-[#4be384]">
-                    <MessageCircle className="h-4 w-4" />
-                    {isAr ? 'إعدادات التواصل (جروب واتساب / رقم مباشر)' : 'WhatsApp & Group Settings'}
-                  </h3>
-
-                  <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-                    <button
-                      type="button"
-                      onClick={() => setSettingsDraft((s) => ({ ...s, whatsappMode: 'group' }))}
-                      className={`rounded-xl border px-4 py-3 text-xs font-bold transition ${
-                        settingsDraft.whatsappMode !== 'number'
-                          ? 'border-[#25d366] bg-[#25d366] text-[#050505]'
-                          : 'border-white/15 bg-[#090d0a] text-[#d6d1c4]'
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h3 className="flex items-center gap-2 text-sm font-bold text-[#4be384]">
+                      <MessageCircle className="h-4 w-4" />
+                      {isAr
+                        ? 'إعدادات واتساب (رقم الحجز + جروب المتابعة)'
+                        : 'WhatsApp Booking Number & Follow Group'}
+                    </h3>
+                    <span
+                      className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold ${
+                        isRealWhatsAppGroupUrl(settingsDraft.whatsappGroupUrl)
+                          ? 'bg-[#25d366]/20 text-[#4be384]'
+                          : 'bg-amber-500/20 text-amber-300'
                       }`}
                     >
-                      {isAr ? 'جروب واتساب (يرسلوا الطلب وتأكد الحجز)' : 'WhatsApp Group Invite'}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setSettingsDraft((s) => ({ ...s, whatsappMode: 'number' }))}
-                      className={`rounded-xl border px-4 py-3 text-xs font-bold transition ${
-                        settingsDraft.whatsappMode === 'number'
-                          ? 'border-[#25d366] bg-[#25d366] text-[#050505]'
-                          : 'border-white/15 bg-[#090d0a] text-[#d6d1c4]'
-                      }`}
-                    >
-                      {isAr ? 'شات مباشر برقم هاتف' : 'Direct Phone Number'}
-                    </button>
+                      {isRealWhatsAppGroupUrl(settingsDraft.whatsappGroupUrl)
+                        ? isAr
+                          ? 'زرار جروب المتابعة مفعل'
+                          : 'Group CTA Live'
+                        : isAr
+                          ? 'أضف كود الدعوة لإظهار زرار الجروب'
+                          : 'Add invite code to show group button'}
+                    </span>
                   </div>
 
                   <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                     <div>
-                      <label className="mb-1 block text-xs text-[#b8cabd]">
-                        {isAr ? 'لينك جروب الواتساب' : 'WhatsApp Group URL'}
-                      </label>
-                      <input
-                        value={settingsDraft.whatsappGroupUrl}
-                        dir="ltr"
-                        onChange={(e) =>
-                          setSettingsDraft((s) => ({ ...s, whatsappGroupUrl: e.target.value }))
-                        }
-                        placeholder="https://chat.whatsapp.com/..."
-                        className="w-full rounded-lg border border-white/15 bg-[#090d0a] px-3 py-2.5 font-mono text-xs focus:border-[#25d366] focus:outline-none"
-                      />
-                    </div>
-                    <div>
-                      <label className="mb-1 block text-xs text-[#b8cabd]">
-                        {isAr ? 'رقم واتساب مباشر' : 'Direct WhatsApp Number'}
+                      <label className="mb-1 flex items-center gap-1.5 text-xs font-bold text-white">
+                        <MessageCircle className="h-3.5 w-3.5 text-[#4be384]" />
+                        {isAr ? 'رقم واتساب للحجز والطلبات' : 'Booking / Orders WhatsApp Number'}
                       </label>
                       <input
                         value={settingsDraft.whatsappNumber}
@@ -1250,6 +1242,31 @@ export const AdminPanel: React.FC = () => {
                         placeholder="2010XXXXXXXX"
                         className="w-full rounded-lg border border-white/15 bg-[#090d0a] px-3 py-2.5 font-mono text-xs focus:border-[#25d366] focus:outline-none"
                       />
+                      <p className="mt-1 text-[10px] text-[#9ecfb0]">
+                        {isAr
+                          ? 'لاستقبال رسائل الطلبات والحجز والاستفسار والاستبدال.'
+                          : 'Receives customer orders, product inquiries, and exchange requests.'}
+                      </p>
+                    </div>
+                    <div>
+                      <label className="mb-1 flex items-center gap-1.5 text-xs font-bold text-white">
+                        <Users className="h-3.5 w-3.5 text-[#4be384]" />
+                        {isAr ? 'لينك جروب واتساب لمتابعة الجديد' : 'Follow Updates WhatsApp Group URL'}
+                      </label>
+                      <input
+                        value={settingsDraft.whatsappGroupUrl}
+                        dir="ltr"
+                        onChange={(e) =>
+                          setSettingsDraft((s) => ({ ...s, whatsappGroupUrl: e.target.value }))
+                        }
+                        placeholder="https://chat.whatsapp.com/..."
+                        className="w-full rounded-lg border border-white/15 bg-[#090d0a] px-3 py-2.5 font-mono text-xs focus:border-[#25d366] focus:outline-none"
+                      />
+                      <p className="mt-1 text-[10px] text-[#9ecfb0]">
+                        {isAr
+                          ? 'زرار منفصل في الواجهة لاشتراك العملاء في جروب متابعة العروض والإصدارات.'
+                          : 'Separate button across the store for following drops & updates.'}
+                      </p>
                     </div>
                   </div>
                 </div>
@@ -1380,13 +1397,12 @@ export const AdminPanel: React.FC = () => {
                           instagramUrl: settingsDraft.instagramUrl,
                           tiktokUrl: settingsDraft.tiktokUrl,
                           announcementAr: settingsDraft.announcementAr,
-                          whatsappMode: settingsDraft.whatsappMode,
-                          whatsappGroupUrl: settingsDraft.whatsappGroupUrl,
-                          whatsappNumber: settingsDraft.whatsappNumber,
+                          whatsappMode: 'number',
+                          whatsappGroupUrl: settingsDraft.whatsappGroupUrl.trim(),
+                          whatsappNumber: settingsDraft.whatsappNumber.trim(),
                         });
-                        setQuickWaMode(settingsDraft.whatsappMode || 'group');
-                        setQuickGroupUrl(settingsDraft.whatsappGroupUrl || '');
-                        setQuickWaNumber(settingsDraft.whatsappNumber || '');
+                        setQuickGroupUrl(settingsDraft.whatsappGroupUrl.trim());
+                        setQuickWaNumber(settingsDraft.whatsappNumber.trim());
                         notify(isAr ? 'تم حفظ كل إعدادات المتجر بنجاح!' : 'Settings saved!', 'success');
                       }}
                       className="rounded-full bg-[#d4af37] px-7 py-3 text-xs font-bold text-[#050505] hover:bg-[#f7d825]"
